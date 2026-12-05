@@ -318,12 +318,11 @@
       <div class="card"><p class="mut">A4 কাগজে, "Scale 100%" / "Actual size" দিয়ে প্রিন্ট করুন। PDF হিসেবে সেভ করলে ফাইলের নাম হবে <b>${esc(omrName(exam))}.pdf</b>। একটা প্রিন্ট করে ফটোকপিও করা যায়। ${D.color === 'gray' ? 'সাদা-কালো প্রিন্টারে চলবে।' : 'রঙিন প্রিন্ট বা প্রেসের জন্য। সাদা-কালো প্রিন্টারে প্রিন্ট করলে শিট ডিজাইনে রং "ধূসর" করুন।'}${exam.code ? ` ${esc(D.codeLabel)} ${esc(exam.code)} আগে থেকেই ভরাট করা থাকবে।` : ''}</p>
       ${P > 1 ? `<div class="probs">${bn(exam.nQ)}টি প্রশ্নের জন্য প্রতি ছাত্রের ${bn(P)} পাতার শিট লাগবে (প্রতি পাতায় ${bn(tpl.perPage)}টি প্রশ্ন)। প্রতিটি পাতায় "পাতা" ঘরটা আগে থেকেই ভরাট করা থাকে, প্রতি পাতায় রোল লিখতে হবে।</div>` : ''}
       <div class="row"><button id="p_blank">খালি শিট প্রিন্ট${P > 1 ? ` (${bn(P)} পাতা)` : ''}</button><button class="btn2" id="p_roll" ${students.length ? '' : 'disabled'}>প্রতি ছাত্রের রোল ভরাট করা শিট (${bn(students.length)}জন)</button><a class="btn btn2" href="#/design">ডিজাইন বদলান</a></div>${twoUpBox('p_two')}
-      <div class="chk"><input type="checkbox" id="p_gen"><span>সাধারণ শিট (পরীক্ষার নাম ছাড়া): একবার অনেক কপি ছাপিয়ে রাখলে এই মাপের যেকোনো পরীক্ষায় ব্যবহার করা যাবে</span></div>
-      ${extra ? `<div class="probs">শিটে ${bn(exam.sheetQ)}টি প্রশ্নের ঘর, কিন্তু এই পরীক্ষায় ${bn(exam.nQ)}টি প্রশ্ন। শুধু ১–${bn(exam.nQ)} নম্বর গোনা হবে, বাকি ঘর খালি থাকবে। আগে ছাপানো ${bn(exam.sheetQ)} প্রশ্নের শিট থাকলে নতুন করে ছাপানোর দরকার নেই।</div>` : ''}</div>
+      ${extra ? `<div class="probs">শিটে ${bn(exam.sheetQ)}টি প্রশ্নের ঘর, কিন্তু এই পরীক্ষায় ${bn(exam.nQ)}টি প্রশ্ন। শুধু ১–${bn(exam.nQ)} নম্বর গোনা হবে, বাকি ঘর খালি থাকবে। আগে ছাপানো ${bn(exam.sheetQ)} প্রশ্নের শিট থাকলে নতুন করে ছাপানোর দরকার নেই। নাম ছাড়া সাধারণ শিট ছাপাতে: <a href="#/stock">সেটিংস → সাধারণ OMR শিট প্রিন্ট</a>।</div>` : ''}</div>
       ${P > 1 ? `<div class="tabs" id="p_tabs">${Array.from({ length: P }, (_, p) => `<a href="javascript:" data-p="${p}" class="${p ? '' : 'on'}">পাতা ${bn(p + 1)}</a>`).join('')}</div>` : ''}
       <div class="sheetprev" id="p_prev">${SHEET.svg(tpl, D, { exam: line, fill, page: 0 })}</div>`;
     el.querySelectorAll('[data-p]').forEach(a => a.onclick = () => { el.querySelectorAll('[data-p]').forEach(x => x.classList.toggle('on', x === a)); $('p_prev').innerHTML = SHEET.svg(tpl, D, { exam: line, fill, page: +a.dataset.p }); });
-    $('p_blank').onclick = () => { const gen = $('p_gen').checked, two = twoUpOn('p_two'), pg = pagesOf(gen ? {} : fill, '', gen);
+    $('p_blank').onclick = () => { const gen = false, two = twoUpOn('p_two'), pg = pagesOf(fill, '', gen);
       // two per page: a one-page sheet is printed twice so both halves are filled
       printPages(two && P === 1 ? pg.concat(pg) : pg, gen ? `OMR_${tpl.nQ}Q_Blank` : omrName(exam), two); };
     $('p_roll').onclick = () => printPages([].concat(...students.map(s => {
@@ -946,6 +945,7 @@
     head('সেটিংস');
     main.innerHTML = `<a class="card" href="#/register" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:28px">🏫</span><div class="grow"><b>${esc((S.inst || {}).name || 'প্রতিষ্ঠানের তথ্য')}</b><div class="mut">প্রতিষ্ঠানের তথ্য, শ্রেণি আর বিষয়: ${esc(Object.keys(instClasses()).map(clsName).join(', ') || 'কিছু বাছা হয়নি')}</div></div><span>›</span></a>
       <a class="card" href="#/design" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:28px">🎨</span><div class="grow"><b>OMR শিট ডিজাইন</b><div class="mut">কোচিংয়ের নাম, লোগো, রং, কোন ঘর থাকবে, নির্দেশনা</div></div><span>›</span></a>
+      <a class="card" href="#/stock" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:28px">🖨️</span><div class="grow"><b>সাধারণ OMR শিট প্রিন্ট</b><div class="mut">পরীক্ষার নাম ছাড়া শিট, একবারে অনেক কপি ছাপিয়ে যেকোনো পরীক্ষায় ব্যবহারের জন্য</div></div><span>›</span></a>
       ${S.pro ? `<a class="card" href="#/qsets" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:28px">📚</span><div class="grow"><b>প্রশ্নের সেট</b><div class="mut">প্রতি ছাত্রের আলাদা প্রশ্নপত্রের জন্য প্রশ্ন: নিজে লিখে বা ফাইল থেকে AI দিয়ে</div></div><span>›</span></a>
       <div class="card"><h3>AI (Claude)</h3><p class="mut">ছবি/PDF/PPTX থেকে প্রশ্নের ছাঁচ বানাতে লাগে। <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a> এ অ্যাকাউন্ট খুলে Billing এ টাকা যোগ করে API key বানান, তারপর এখানে বসান। key শুধু এই ডিভাইসে থাকে, ফাইলগুলো এখান থেকে সরাসরি Claude এর কাছে যায়। প্রতি ব্যবহারে খরচ API অ্যাকাউন্ট থেকে কাটে। শেয়ার করা কম্পিউটারে key রাখবেন না।</p>
       <label>API key</label><input id="g_key" type="password" autocomplete="off" value="${esc(S.aiKey || '')}" placeholder="sk-ant-...">
@@ -1194,6 +1194,31 @@
       });
     };
     render();
+  });
+
+  // ---------- stock sheet: no exam name, printed in bulk and used for any exam with the same layout ----------
+  route(/^\/stock$/, async () => {
+    head('সাধারণ OMR শিট প্রিন্ট', '#/settings');
+    const C = Object.assign({ nQ: 100, nOpt: 4, rollDigits: S.rollDigits || 6, nSets: 4, codeDigits: 0, lang: S.lang || 'bn' }, S.stock || {});
+    const sel = (id, list, v, lab) => `<select id="${id}">${list.map(n => `<option value="${n}" ${n === v ? 'selected' : ''}>${lab(n)}</option>`).join('')}</select>`;
+    main.innerHTML = `<div class="row" style="align-items:flex-start"><div style="flex:1 1 300px"><div class="card">
+      <p class="mut">পরীক্ষার নাম ছাড়া শিট। একবার অনেক কপি ছাপিয়ে রাখুন, তারপর যেকোনো পরীক্ষায় ব্যবহার করুন। পরীক্ষা বানানোর সময় "OMR শিটে প্রশ্নের ঘর" আর "OMR শিটে সেটের ঘর" এ এখানের সংখ্যাগুলো দিন, আর রোলের ঘর, অপশন ও কোডের ঘর একই রাখুন।</p>
+      <div class="row"><div><label>প্রশ্নের ঘর (১–৩০০)</label><input id="k_nQ" type="number" min="1" max="300" value="${C.nQ}"></div><div><label>প্রতি প্রশ্নে অপশন</label>${sel('k_nOpt', [2, 3, 4, 5, 6], C.nOpt, n => n)}</div></div>
+      <div class="row"><div><label>রোল নম্বরের ঘর</label>${sel('k_roll', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], C.rollDigits, n => n)}</div><div><label>সেটের ঘর</label>${sel('k_sets', [0, 2, 3, 4, 5, 6], C.nSets, n => n ? n + 'টি' : 'নেই')}</div></div>
+      <div class="row"><div><label>কোডের ঘর</label>${sel('k_cd', [0, 1, 2, 3, 4], C.codeDigits, n => n ? n + ' অঙ্ক' : 'নেই')}</div><div><label>অপশনের লেখা</label>${sel('k_lang', ['bn', 'en'], C.lang, l => l === 'bn' ? 'ক খ গ ঘ' : 'A B C D')}</div></div>
+      ${twoUpBox('k_two')}
+      <p class="mut" id="k_info"></p>
+      <button class="big" id="k_go">প্রিন্ট / PDF</button></div></div>
+      <div style="flex:1 1 340px"><div class="sheetprev" id="k_prev"></div></div></div>`;
+    const read = () => ({ nQ: Math.min(300, Math.max(1, +$('k_nQ').value || 1)), nOpt: +$('k_nOpt').value, rollDigits: +$('k_roll').value, nSets: +$('k_sets').value, codeDigits: +$('k_cd').value, lang: $('k_lang').value });
+    const tplC = c => SHEET.paged({ nQ: c.nQ, nOpt: c.nOpt, rollDigits: c.rollDigits, sets: SHEET.LABELS[c.lang].slice(0, c.nSets), codeDigits: c.codeDigits, lang: c.lang });
+    const draw = () => { try { const t = tplC(read()); $('k_prev').innerHTML = SHEET.svg(t, design(), { exam: '', page: 0 });
+      $('k_info').textContent = t.pages > 1 ? `এই মাপের শিট ${bn(t.pages)} পাতার (প্রতি পাতায় ${bn(t.perPage)}টি প্রশ্ন)।` : ''; } catch (e) { $('k_prev').innerHTML = `<div class="probs bad">${esc(e.message)}</div>`; } };
+    main.querySelectorAll('input,select').forEach(x => x.addEventListener('input', draw)); draw();
+    $('k_go').onclick = async () => { const c = read(); let t; try { t = tplC(c); } catch (e) { return toast(e.message, 4000); }
+      S.stock = c; await DB.setKV('settings', S);
+      const two = twoUpOn('k_two'), pg = Array.from({ length: t.pages }, (_, p) => SHEET.svg(t, design(), { exam: '', page: p }));
+      printPages(two && t.pages === 1 ? pg.concat(pg) : pg, `OMR_${c.nQ}Q_Blank`, two); };
   });
 
   // ---------- sheet designer ----------
