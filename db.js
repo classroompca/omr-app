@@ -42,7 +42,9 @@
       for (const st of STORES) {
         if (st === 'kv') { out.kv = {}; const d = await open(); const t = d.transaction('kv').objectStore('kv');
           const keys = await req(t.getAllKeys()), vals = await req(d.transaction('kv').objectStore('kv').getAll());
-          keys.forEach((k, i) => out.kv[k] = vals[i]); }
+          keys.forEach((k, i) => out.kv[k] = vals[i]);
+          // the AI key stays on this device only, never in a backup file
+          if (out.kv.settings && out.kv.settings.aiKey) out.kv.settings = Object.assign({}, out.kv.settings, { aiKey: '' }); }
         else out[st] = await DB.all(st);
       }
       return out;

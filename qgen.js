@@ -30,7 +30,17 @@
 
   // Build the 4 options. In 3 of 4 questions the correct answer is among them; otherwise only traps are and "none" is right, so every option letter is the answer about equally often.
   function options(Rn, value, unit, wrongValues) {
-    const u = U[unit], v = fmt(value), wv = fmt(Rn.pick(wrongValues));
+    const u = typeof unit === 'string' ? (U[unit] || { ok: unit, traps: [] }) : unit, v = fmt(value);
+    // no unit traps (unitless answer, or a unit the teacher gave no traps for): the wrong options are wrong values only
+    if (!u.traps || !u.traps.length) {
+      const ws = Rn.shuffle([...new Set(wrongValues.map(fmt))].filter(x => x !== v)).slice(0, 3);
+      const w = x => u.ok ? write(x, u.ok) : x;
+      let three, answer;
+      if (Rn.r() >= 0.25 || ws.length < 3) { three = Rn.shuffle([w(v)].concat(ws.slice(0, 2))); answer = three.indexOf(w(v)); }
+      else { three = ws.map(w); answer = 3; }
+      return { opts: three.concat(NONE), answer };
+    }
+    const wv = fmt(Rn.pick(wrongValues));
     const trapList = Rn.shuffle(u.traps.map(t => write(v, t)).concat(u.nospace ? [`${v}${u.ok}`] : []));
     const correct = write(v, u.ok), wrongProper = write(wv, u.ok);
     let three, answer;
@@ -73,9 +83,9 @@
         const tp = T[i % T.length];
         let g, tries = 0;
         do { g = tp.gen(Rn); tries++; } while ((used[i].has(g.key) || mine.has(tp.id + g.key)) && tries < 400);
-        if (tries >= 400) warn.push(`প্রশ্ন ${i + 1} (${tp.topic}): এত ছাত্রের জন্য যথেষ্ট আলাদা সংখ্যা নেই`);
+        if (tries >= 400) warn.push(tp.kind === 'mcq' ? `প্রশ্ন ${i + 1} (${tp.topic}): রূপ কম, তাই কয়েকজন একই প্রশ্ন পাবে (অপশন এলোমেলো)` : `প্রশ্ন ${i + 1} (${tp.topic}): এত ছাত্রের জন্য যথেষ্ট আলাদা সংখ্যা নেই`);
         used[i].add(g.key); mine.add(tp.id + g.key);
-        const o = options(Rn, g.value, g.unit, g.wrong.length ? g.wrong : [g.value * 2]);
+        const o = g.opts ? { opts: g.opts, answer: g.answer } : options(Rn, g.value, g.unit, g.wrong.length ? g.wrong : [g.value * 2]);
         qs.push({ n: i + 1, type: tp.id, topic: tp.topic, stem: g.stem, opts: o.opts, answer: o.answer });
       }
       return { roll: st.roll, name: st.name, qs, key: qs.map(q => q.answer) };
@@ -83,5 +93,89 @@
     return { papers, warn: [...new Set(warn)] };
   }
 
-  root.QGEN = { TEMPLATES, makePapers, NONE };
+  // ---------- templates written by a teacher or by AI (plain JSON, never code) ----------
+  // numeric: { kind:'numeric', topic, stem:'... {F} N ... {s} m ...', vars:[{name,min,max,step}|{name,list:[..]}|{name,expr}],
+  //            answer:'F*s', wrong:['F+s','2*F*s'], unit:{ok:'J', traps:['j','Joule']}, cond:'' }
+  // mcq:     { kind:'mcq', topic, variants:[{stem, opts:[4], answer:0-3}], fixLast:true }  (one question, several versions)
+  // A tiny arithmetic parser: numbers, variable names, + - * / ^ ( ), and a few math functions. Nothing else runs.
+  const FN = { sqrt: Math.sqrt, abs: Math.abs, round: Math.round, floor: Math.floor, ceil: Math.ceil, sin: x => Math.sin(x * Math.PI / 180), cos: x => Math.cos(x * Math.PI / 180), tan: x => Math.tan(x * Math.PI / 180), log: Math.log10, ln: Math.log, min: Math.min, max: Math.max, pow: Math.pow };
+  function parseExpr(src) {
+    const toks = String(src).replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').match(/\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|[A-Za-z_][A-Za-z_0-9]*|\*\*|<=|>=|==|!=|&&|\|\||[-+*/^(),<>]|\S/g) || [];
+    let i = 0; const peek = () => toks[i], take = t => { if (toks[i] !== t) throw new Error(`"${src}": ${t} দরকার`); i++; };
+    function prim() {
+      const t = toks[i++];
+      if (t == null) throw new Error(`"${src}" অসম্পূর্ণ`);
+      if (/^[\d.]/.test(t)) { const v = +t; return () => v; }
+      if (t === '(') { const e = add(); take(')'); return e; }
+      if (t === '-') { const e = pow(); return env => -e(env); }
+      if (t === '+') return pow();
+      if (/^[A-Za-z_]/.test(t)) {
+        if (t === 'pi') return () => Math.PI;
+        if (peek() === '(') { const f = FN[t]; if (!f) throw new Error(`অজানা ফাংশন ${t}`); i++; const args = [add()]; while (peek() === ',') { i++; args.push(add()); } take(')'); return env => f(...args.map(a => a(env))); }
+        return env => { if (!(t in env)) throw new Error(`অজানা চলক ${t}`); return env[t]; };
+      }
+      throw new Error(`"${src}" এ ভুল চিহ্ন ${t}`);
+    }
+    function pow() { const b = prim(); if (peek() === '^' || peek() === '**') { i++; const e = pow(); return env => Math.pow(b(env), e(env)); } return b; }
+    function mul() { let a = pow(); while (peek() === '*' || peek() === '/') { const op = toks[i++], b = pow(), x = a; a = op === '*' ? env => x(env) * b(env) : env => x(env) / b(env); } return a; }
+    function add() { let a = mul(); while (peek() === '+' || peek() === '-') { const op = toks[i++], b = mul(), x = a; a = op === '+' ? env => x(env) + b(env) : env => x(env) - b(env); } return a; }
+    const CMP = { '<': (a, b) => a < b, '>': (a, b) => a > b, '<=': (a, b) => a <= b, '>=': (a, b) => a >= b, '==': (a, b) => Math.abs(a - b) < 1e-9, '!=': (a, b) => Math.abs(a - b) >= 1e-9 };
+    function cmp() { const a = add(); if (CMP[peek()]) { const f = CMP[toks[i++]], b = add(); return env => f(a(env), b(env)) ? 1 : 0; } return a; }
+    function and() { let a = cmp(); while (peek() === '&&') { i++; const b = cmp(), x = a; a = env => x(env) && b(env) ? 1 : 0; } return a; }
+    function or() { let a = and(); while (peek() === '||') { i++; const b = and(), x = a; a = env => x(env) || b(env) ? 1 : 0; } return a; }
+    const e = or(); if (i < toks.length) throw new Error(`"${src}" এ বাড়তি ${toks[i]}`); return e;
+  }
+  const r6 = x => Math.round(x * 1e6) / 1e6;
+  // keep only harmless formatting from teacher/AI text: sub, sup, b, i, br
+  function clean(t) {
+    return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+      .replace(/&lt;(\/?)(sub|sup|b|i)&gt;/gi, '<$1$2>').replace(/&lt;br\s*\/?&gt;/gi, '<br>');
+  }
+  function compile(spec, idx) {
+    const id = 'c' + idx, topic = String(spec.topic || ('প্রশ্ন ' + (idx + 1)));
+    if (spec.kind === 'mcq') {
+      const vs = (spec.variants || []).filter(v => v && v.stem && Array.isArray(v.opts) && v.opts.length >= 2 && v.answer >= 0 && v.answer < v.opts.length);
+      if (!vs.length) throw new Error(`${topic}: কোনো প্রশ্ন নেই`);
+      return { id, topic, kind: 'mcq', gen: Rn => {
+        const k = Math.floor(Rn.r() * vs.length), v = vs[k], n = Math.min(4, v.opts.length);
+        let order = Array.from({ length: n }, (_, j) => j);
+        const fix = spec.fixLast !== false && n === 4 && /(কোনটিই|সবগুলো|সবকটি|উভয়|none|all of)/i.test(String(v.opts[3]));
+        order = fix ? Rn.shuffle(order.slice(0, 3)).concat(3) : Rn.shuffle(order);
+        while (order.length < 4) order.push(-1);
+        return { key: k + '|' + order.join(''), stem: clean(v.stem), opts: order.map(j => j < 0 ? NONE : clean(v.opts[j])), answer: order.indexOf(v.answer) };
+      } };
+    }
+    const vars = (spec.vars || []).map(v => Object.assign({}, v, v.expr != null && v.expr !== '' ? { f: parseExpr(v.expr) } : {}));
+    const ans = parseExpr(spec.answer), wrongs = (spec.wrong || []).filter(Boolean).map(parseExpr), cond = spec.cond ? parseExpr(spec.cond) : null;
+    const unit = spec.unit && typeof spec.unit === 'object' ? { ok: clean(spec.unit.ok || ''), traps: (spec.unit.traps || []).filter(Boolean).map(clean), nospace: !!spec.unit.ok && !/\s|<sup>/.test(spec.unit.ok) }
+      : { ok: clean(spec.unit || ''), traps: [] };
+    const rnd = vars.filter(v => !v.f).map(v => v.name);
+    const gen = Rn => {
+      for (let t = 0; t < 200; t++) {
+        const env = {};
+        for (const v of vars) {
+          if (v.f) env[v.name] = r6(v.f(env));
+          else if (Array.isArray(v.list) && v.list.length) env[v.name] = +Rn.pick(v.list);
+          else { const st = +v.step || 1, lo = +v.min, hi = +v.max, n = Math.max(0, Math.floor((hi - lo) / st + 1e-9)); env[v.name] = r6(lo + Rn.int(0, n) * st); }
+        }
+        if (cond && !cond(env)) continue;
+        const value = r6(ans(env)); if (!isFinite(value)) continue;
+        const dec = spec.decimals != null ? +spec.decimals : 3, rd = x => Math.round(x * Math.pow(10, dec)) / Math.pow(10, dec);
+        const wrong = wrongs.map(w => rd(w(env))).filter(x => isFinite(x) && x !== rd(value));
+        const stem = clean(spec.stem).replace(/\{([A-Za-z_][A-Za-z_0-9]*)\}/g, (m, k) => k in env ? fmt(env[k]) : m);
+        return { key: rnd.map(k => env[k]).join('|'), stem, value: rd(value), unit, wrong: wrong.length ? wrong : [rd(value * 2), rd(value / 2), rd(value + 1)] };
+      }
+      throw new Error(`${topic}: শর্ত মেলে এমন সংখ্যা পাওয়া যাচ্ছে না`);
+    };
+    return { id, topic, kind: 'numeric', gen };
+  }
+  // check every template once, and give a sample question for the editor
+  function sample(spec, seed) {
+    const tp = compile(spec, 0), Rn = R(rng(seed || String(Math.random()))), g = tp.gen(Rn);
+    const o = g.opts ? { opts: g.opts, answer: g.answer } : options(Rn, g.value, g.unit, g.wrong);
+    return { stem: g.stem, opts: o.opts, answer: o.answer };
+  }
+  const compileAll = specs => specs.map(compile);
+
+  root.QGEN = { TEMPLATES, makePapers, NONE, compile, compileAll, sample, parseExpr, clean };
 })(typeof window !== 'undefined' ? window : globalThis);
