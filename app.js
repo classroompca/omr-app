@@ -14,8 +14,10 @@
   let S = Object.assign({}, DEF);
 
   // ---------- grading ----------
-  function grade(exam, answers, set) {
-    const key = (exam.keys || {})[set || 0] || [];
+  // per-student papers carry their own key, stored by roll when the papers are made
+  const keyOf = (exam, set, roll) => exam.perStudent ? ((exam.pkeys || {})[normRoll(roll)] || []) : ((exam.keys || {})[set || 0] || []);
+  function grade(exam, answers, set, roll) {
+    const key = keyOf(exam, set, roll);
     let c = 0, w = 0, b = 0, inv = 0, nKey = 0;
     answers.forEach((a, i) => {
       const k = key[i]; if (k == null || k < 0) return; nKey++;
@@ -122,6 +124,7 @@
       </div>
       <div class="row"><div><label>${esc(design().codeLabel || 'কোড')} এর ঘর (০ = নেই)</label><select id="f_cd">${[0, 1, 2, 3, 4].map(n => `<option ${n === (ex.codeDigits || 0) ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div><label>এই পরীক্ষার ${esc(design().codeLabel || 'কোড')} (মিলিয়ে দেখা হবে)</label><input id="f_code" inputmode="numeric" value="${esc(ex.code || '')}" placeholder="যেমন: 17"></div></div>
+      <div class="chk"><input type="checkbox" id="f_ps" ${ex.perStudent ? 'checked' : ''}><span><b>প্রতি ছাত্রের আলাদা প্রশ্নপত্র</b>: অ্যাপ প্রতি ছাত্রের জন্য একই ধরনের কিন্তু আলাদা সংখ্যার প্রশ্ন বানাবে, উত্তরপত্রও নিজে রাখবে (৪টি অপশন, সেট লাগবে না)</span></div>
       <p class="mut" id="f_pages"></p>
       <p class="mut">উত্তরপত্র (সঠিক উত্তর) এখন না দিলেও চলবে। পরীক্ষার পরে "উত্তরপত্র" ট্যাবে দিলে আগে স্ক্যান করা সব খাতার নম্বর নিজে থেকে হিসাব হবে।</p>
       <p class="mut">শিটের রং, লোগো, শিরোনাম, কোন ঘর থাকবে, এসব <a href="#/design">শিট ডিজাইন</a> থেকে বদলাও।</p>
@@ -142,7 +145,9 @@
     const pagesNote = () => { const n = +$('f_nQ').value; try { const t = tplOf({ nQ: n, nOpt: +$('f_nOpt').value, rollDigits: +$('f_roll').value, sets: [], codeDigits: +$('f_cd').value });
       $('f_pages').textContent = t.pages > 1 ? `${bn(n)}টি প্রশ্ন ${bn(t.pages)} পাতার শিটে হবে (প্রতি পাতায় ${bn(t.perPage)}টি)। প্রতিটি পাতা আলাদা স্ক্যান করলে একই রোলের খাতায় জুড়ে যাবে।` : ''; } catch (e) { $('f_pages').textContent = ''; } };
     ['f_nQ', 'f_nOpt', 'f_roll', 'f_cd'].forEach(i => $(i).addEventListener('input', pagesNote)); pagesNote();
-    if (locked) ['f_nQ', 'f_nOpt', 'f_roll', 'f_sets', 'f_lang', 'f_cd'].forEach(i => $(i).disabled = true);
+    const psSync = () => { if ($('f_ps').checked) { $('f_nOpt').value = '4'; $('f_sets').value = '0'; $('f_lang').value = 'bn'; } ['f_nOpt', 'f_sets', 'f_lang'].forEach(i => $(i).disabled = locked || $('f_ps').checked); };
+    $('f_ps').onchange = psSync; psSync();
+    if (locked) ['f_nQ', 'f_nOpt', 'f_roll', 'f_sets', 'f_lang', 'f_cd', 'f_ps'].forEach(i => $(i).disabled = true);
     $('f_save').onclick = async () => {
       const name = $('f_name').value.trim(); if (!name) return toast('পরীক্ষার নাম লেখো');
       const nQ = +$('f_nQ').value, nOpt = +$('f_nOpt').value, nSets = +$('f_sets').value, lang = $('f_lang').value;
@@ -150,7 +155,8 @@
       const L = SHEET.LABELS[lang];
       const e = Object.assign({}, ex, { id: ex.id || DB.uid(), created: ex.created || Date.now(), name, cls: $('f_cls').value, subject: $('f_subject').value, examCode: $('f_ecode').value.trim(), date: $('f_date').value,
         batchId: $('f_batch').value, nQ, nOpt, rollDigits: +$('f_roll').value, sets: locked ? ex.sets : L.slice(0, nSets), lang, codeDigits: +$('f_cd').value, code: $('f_code').value.trim(),
-        mark: +$('f_mark').value || 0, neg: Math.abs(+$('f_neg').value || 0), invalidWrong: $('f_inv').checked });
+        mark: +$('f_mark').value || 0, neg: Math.abs(+$('f_neg').value || 0), invalidWrong: $('f_inv').checked, perStudent: locked ? !!ex.perStudent : $('f_ps').checked });
+      if (e.perStudent) { e.qseed = e.qseed || (e.examCode || '') + '|' + e.id; if (!locked && (e.nQ !== ex.nQ)) { e.prolls = []; e.pkeys = {}; } }
       if (e.code && (!/^\d+$/.test(e.code) || e.code.length > e.codeDigits)) return toast(`কোড হবে সর্বোচ্চ ${bn(e.codeDigits)} অঙ্কের সংখ্যা`, 4000);
       if (e.code) e.code = e.code.padStart(e.codeDigits, '0');
       try { tplOf(e); } catch (err) { return toast(err.message, 4000); }
@@ -170,7 +176,7 @@
   }
   async function regrade(exam) {
     const rs = await DB.by('results', 'exam', exam.id);
-    rs.forEach(r => Object.assign(r, grade(exam, r.answers, r.set)));
+    rs.forEach(r => Object.assign(r, grade(exam, r.answers, r.set, r.roll)));
     if (rs.length) await DB.putMany('results', rs);
   }
 
@@ -186,10 +192,24 @@
   // ---------- answer key ----------
   function keyMissing(exam) {
     const out = [];
+    if (exam.perStudent) return out;
     for (let s = 0; s < Math.max(1, exam.sets.length); s++) { const k = (exam.keys || {})[s] || []; const n = k.filter(v => v != null && v >= 0).length; if (n < exam.nQ) out.push([s, exam.nQ - n]); }
     return out;
   }
   async function keyTab(exam, el) {
+    if (exam.perStudent) {
+      const n = (exam.prolls || []).length;
+      el.innerHTML = `<div class="card"><h3>প্রতি ছাত্রের আলাদা উত্তরপত্র</h3><p class="mut">এই পরীক্ষায় প্রতিটি ছাত্রের প্রশ্ন আলাদা, তাই উত্তরপত্রও আলাদা। প্রশ্নপত্র বানানোর সময় অ্যাপ প্রতিটি রোলের উত্তরপত্র নিজে রেখে দেয়। স্ক্যানের সময় OMR থেকে রোল পড়ে সেই রোলের উত্তরপত্র দিয়ে নম্বর দেয়।</p>
+        <p>${n ? `${bn(n)} জন ছাত্রের প্রশ্নপত্র বানানো হয়েছে।` : 'এখনো কোনো প্রশ্নপত্র বানানো হয়নি।'}</p>
+        <div class="row"><a class="btn" href="#/exam/${exam.id}/sheet">প্রশ্নপত্র ও OMR</a>${n ? '<button class="btn2" id="k_csv">সব রোলের উত্তরপত্র (CSV)</button>' : ''}</div></div>`;
+      if (n) $('k_csv').onclick = () => {
+        const L = SHEET.LABELS.bn, head = ['রোল', 'নাম'].concat(Array.from({ length: exam.nQ }, (_, i) => 'প্র' + (i + 1)));
+        const rows = exam.prolls.map(p => [p.roll, p.name || ''].concat((exam.pkeys[normRoll(p.roll)] || []).map(k => L[k])));
+        const csv = '\ufeff' + [head].concat(rows).map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+        download(new Blob([csv], { type: 'text/csv;charset=utf-8' }), omrName(exam) + '_Answer_Keys.csv');
+      };
+      return;
+    }
     let set = 0;
     const keyTabs = () => { const P = tplOf(exam).pages; return P > 1 ? `<div class="tabs">${Array.from({ length: P }, (_, i) => `<a href="javascript:" data-kp="${i}">পাতা ${bn(i + 1)}</a>`).join('')}</div>` : ''; };
     const render = () => {
@@ -250,6 +270,7 @@
 
   // ---------- sheet preview / print ----------
   async function sheetTab(exam, el) {
+    if (exam.perStudent) return paperTab(exam, el);
     const tpl = tplOf(exam), D = design(), line = examLine(exam), P = tpl.pages;
     const fill = exam.code ? { code: exam.code } : {};
     const students = (await examStudents(exam)).sort((a, b) => (+a.roll || 0) - (+b.roll || 0));
@@ -269,11 +290,87 @@
       return pagesOf(Object.assign({ roll: r }, fill), s.name);
     })), omrName(exam) + '_Roll');
   }
+  // ---------- per-student question papers ----------
+  const PAPER_CSS = `*{box-sizing:border-box}.qp{font-family:'Noto Sans Bengali',sans-serif;color:#1d1d1d;padding:12mm 13mm 10mm;position:relative}
+.qp .top{border:1.5px solid #c2185b;border-radius:10px;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;background:#fdf0f5}
+.qp h1{margin:0;font-size:19px;color:#ad1457}.qp .ex{font-size:13.5px;font-weight:700;margin-top:2px}.qp .meta{font-size:11.5px;text-align:right;line-height:1.55}
+.qp .stu{display:flex;gap:10px;margin:8px 0 6px;font-size:12.5px}.qp .stu div{flex:1;border:1px solid #e3b6c8;border-radius:7px;padding:5px 9px}.qp .stu b{color:#ad1457}
+.qp .cont{font-size:11px;color:#ad1457;font-weight:700;margin-bottom:6px;border-bottom:1px solid #f0d3df;padding-bottom:4px;display:flex;justify-content:space-between}
+.qp .note{font-size:10.5px;color:#555;margin:0 0 6px;border-bottom:1px dashed #d8a5bb;padding-bottom:5px}
+.qp .qs{columns:2;column-gap:9mm;column-rule:1px solid #f0d3df;font-size:12.2px;line-height:1.5}
+.qp .q{break-inside:avoid;margin:0 0 7px}.qp .q .s{display:flex;gap:4px}.qp .q .n{font-weight:700;min-width:24px}
+.qp .o{display:grid;grid-template-columns:1fr 1fr;gap:1px 8px;padding-left:26px;margin-top:2px}.qp .o span{white-space:nowrap}
+.qp sup,.qp sub{font-size:70%;line-height:0}.qp .foot{position:absolute;bottom:6mm;left:13mm;right:13mm;font-size:9.5px;color:#888;display:flex;justify-content:space-between}`;
+  function paperPages(exam, p, inst) {
+    const L = SHEET.LABELS.bn, per = 20, out = [], code = exam.examCode || exam.name, pid = `${code}-${p.roll}`;
+    for (let i = 0; i < p.qs.length; i += per) {
+      const first = i === 0, part = p.qs.slice(i, i + per), pgNo = i / per + 1, pgs = Math.ceil(p.qs.length / per);
+      out.push(`<div class="pg qp">${first ? `<div class="top"><div><h1>${esc(inst)}</h1><div class="ex">${esc([exam.name, exam.cls ? clsName(exam.cls) : '', exam.subject].filter(Boolean).join(' · '))}</div></div>
+        <div class="meta">${exam.examCode ? `কোড: <b>${esc(exam.examCode)}</b><br>` : ''}প্রশ্ন: ${bn(exam.nQ)} · পূর্ণমান: ${num(exam.nQ * exam.mark)}<br>${exam.neg ? `ভুলের জন্য ${num(exam.neg)} কাটা যাবে` : 'ভুলের জন্য নম্বর কাটা যাবে না'}</div></div>
+        <div class="stu"><div>নাম: <b>${esc(p.name || '')}</b></div><div>রোল: <b>${bn(p.roll)}</b></div><div>প্রশ্নপত্র: <b>${esc(pid)}</b></div></div>
+        <p class="note">এই প্রশ্নপত্র শুধু রোল ${bn(p.roll)} এর জন্য। পাশের জনের প্রশ্ন একই ধরনের হলেও সংখ্যা আলাদা, তাই উত্তরও আলাদা। উত্তর দেবে নিজের রোলের OMR শিটে।</p>`
+        : `<div class="cont"><span>রোল ${bn(p.roll)} · ${esc(p.name || '')}</span><span>${esc(pid)}</span></div>`}
+        <div class="qs">${part.map(q => `<div class="q"><div class="s"><span class="n">${bn(q.n)}.</span><span>${q.stem}</span></div><div class="o">${q.opts.map((o, k) => `<span>(${L[k]}) ${o}</span>`).join('')}</div></div>`).join('')}</div>
+        <div class="foot"><span>${esc(inst)}</span><span>${esc(pid)} · পাতা ${bn(pgNo)}/${bn(pgs)}</span></div></div>`);
+    }
+    return out;
+  }
+  // papers are rebuilt from the stored roll order, so a paper printed earlier never changes when more students are added
+  async function makeExamPapers(exam, list) {
+    const known = new Set((exam.prolls || []).map(p => normRoll(p.roll)));
+    const order = (exam.prolls || []).slice();
+    list.slice().sort((a, b) => (+a.roll || 0) - (+b.roll || 0)).forEach(s => { if (!known.has(normRoll(s.roll))) { order.push({ roll: normRoll(s.roll), name: s.name || '' }); known.add(normRoll(s.roll)); } });
+    const res = QGEN.makePapers({ seed: exam.qseed || exam.id, students: order, nQ: exam.nQ });
+    exam.prolls = order; exam.pkeys = {}; res.papers.forEach(p => exam.pkeys[normRoll(p.roll)] = p.key);
+    await DB.put('exams', exam); await regrade(exam);
+    const want = new Set(list.map(s => normRoll(s.roll)));
+    return { papers: res.papers.filter(p => want.has(normRoll(p.roll))).map(p => Object.assign(p, { name: (list.find(s => normRoll(s.roll) === normRoll(p.roll)) || p).name || p.name })), warn: res.warn };
+  }
+  async function paperTab(exam, el) {
+    const students = (await examStudents(exam)).sort((a, b) => (+a.roll || 0) - (+b.roll || 0));
+    const tpl = tplOf(exam), D = design(), inst = (S.inst || {}).name || D.title, line = examLine(exam);
+    const made = (exam.prolls || []).length;
+    el.innerHTML = `<div class="card"><h3>প্রতি ছাত্রের আলাদা প্রশ্নপত্র</h3>
+      <p class="mut">প্রতিটি ছাত্র একই ধরনের প্রশ্ন পাবে, কিন্তু সংখ্যা আলাদা। একই নম্বর প্রশ্নে কোনো দুজনের প্রশ্ন মিলবে না। প্রতি ছাত্রের প্রশ্নপত্রের পরে তার রোল ভরাট করা OMR শিট থাকবে। ${made ? `এখন পর্যন্ত ${bn(made)} জনের প্রশ্নপত্র বানানো হয়েছে; আবার প্রিন্ট করলে একই প্রশ্ন আসবে।` : ''}</p>
+      <label>কাদের জন্য</label>
+      <div class="chk"><input type="radio" name="src" id="src_list" ${students.length ? 'checked' : 'disabled'}><span>ছাত্রের তালিকা থেকে (${bn(students.length)} জন${exam.batchId ? '' : ', এই শ্রেণির সব ব্যাচ'})</span></div>
+      <div class="chk"><input type="radio" name="src" id="src_range" ${students.length ? '' : 'checked'}><span>নির্দিষ্ট সংখ্যক ছাত্র, রোল দিয়ে</span></div>
+      <div class="row"><div><label>প্রথম রোল</label><input id="g_from" inputmode="numeric" value="1"></div><div><label>কতজন ছাত্র</label><input id="g_cnt" type="number" min="1" max="2000" value="${students.length || 50}"></div></div>
+      <div class="chk"><input type="checkbox" id="g_q" checked><span>প্রশ্নপত্র</span></div>
+      <div class="chk"><input type="checkbox" id="g_o" checked><span>রোল ভরাট করা OMR শিট</span></div>
+      <button class="big" id="g_make">প্রশ্নপত্র বানাও ও প্রিন্ট / PDF</button>
+      <p class="mut">PDF হিসেবে সেভ করলে নাম হবে <b>${esc(omrName(exam))}_Papers.pdf</b>। অনেক ছাত্র হলে PDF বানাতে একটু সময় লাগবে।</p><div id="g_msg"></div></div>
+      <div class="card"><h3>নমুনা (প্রথম ছাত্রের প্রথম পাতা)</h3><div class="sheetprev" id="g_prev" style="background:#fff"></div></div>`;
+    const pick = () => {
+      if ($('src_list').checked) return students.map(s => ({ roll: normRoll(s.roll), name: s.name }));
+      const from = +toEn($('g_from').value) || 1, n = Math.min(2000, Math.max(1, +$('g_cnt').value || 1));
+      return Array.from({ length: n }, (_, i) => ({ roll: String(from + i), name: '' }));
+    };
+    const preview = () => { const list = pick().slice(0, 1); if (!list.length) return;
+      const tmp = QGEN.makePapers({ seed: exam.qseed || exam.id, students: (exam.prolls && exam.prolls.length ? exam.prolls.slice(0, 1) : list), nQ: Math.min(exam.nQ, 20) }).papers[0];
+      $('g_prev').innerHTML = `<style>${PAPER_CSS}</style><div style="width:210mm;transform-origin:0 0" id="g_sc">${paperPages(exam, tmp, inst)[0]}</div>`;
+      const w = $('g_prev').clientWidth, sc = w / (210 * 3.78); $('g_sc').style.transform = `scale(${sc})`; $('g_prev').style.height = (297 * 3.78 * sc) + 'px'; $('g_prev').style.overflow = 'hidden'; };
+    preview();
+    $('g_make').onclick = async () => {
+      const list = pick(); if (!list.length) return toast('ছাত্র নেই');
+      const bad = list.find(s => normRoll(s.roll).length > exam.rollDigits); if (bad) return toast(`রোল ${bad.roll} এর অঙ্ক ${bn(exam.rollDigits)} এর বেশি। পরীক্ষার সেটিংসে রোলের ঘর বাড়াও।`, 4500);
+      $('g_msg').innerHTML = '<p class="mut">প্রশ্ন বানানো হচ্ছে…</p>'; await new Promise(r => setTimeout(r, 30));
+      const { papers, warn } = await makeExamPapers(exam, list);
+      const pages = [];
+      papers.forEach(p => {
+        if ($('g_q').checked) pages.push(...paperPages(exam, p, inst));
+        if ($('g_o').checked) for (let pg = 0; pg < tpl.pages; pg++) pages.push(SHEET.svg(tpl, D, { exam: `${line} · ${p.name || 'রোল ' + p.roll}`, fill: Object.assign({ roll: normRoll(p.roll).padStart(exam.rollDigits, '0') }, exam.code ? { code: exam.code } : {}), page: pg }));
+      });
+      $('g_msg').innerHTML = `<div class="probs">${bn(papers.length)} জনের প্রশ্নপত্র তৈরি, উত্তরপত্র অ্যাপে রাখা হয়েছে।${warn.length ? '<br>' + warn.map(esc).join('<br>') : ''}</div>`;
+      printPages(pages, omrName(exam) + '_Papers');
+    };
+  }
+
   function printPages(svgs, name) {
     const w = window.open('', '_blank'); if (!w) return toast('পপ-আপ বন্ধ আছে, ব্রাউজারে অনুমতি দাও');
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(name || 'OMR_Sheet')}</title><link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;700&display=swap" rel="stylesheet">
-      <style>@page{size:A4;margin:0}body{margin:0}.pg{width:210mm;height:297mm;page-break-after:always;overflow:hidden}.pg:last-child{page-break-after:auto}svg{display:block}</style></head>
-      <body>${svgs.map(s => `<div class="pg">${s}</div>`).join('')}<script>document.fonts.ready.then(()=>setTimeout(()=>print(),400))<\/script></body></html>`);
+      <style>@page{size:A4;margin:0}body{margin:0}.pg{width:210mm;height:297mm;page-break-after:always;overflow:hidden}.pg:last-child{page-break-after:auto}svg{display:block}${PAPER_CSS}</style></head>
+      <body>${svgs.map(s => s.startsWith('<svg') ? `<div class="pg">${s}</div>` : s).join('')}<script>document.fonts.ready.then(()=>setTimeout(()=>print(),400))<\/script></body></html>`);
     w.document.close();
   }
 
@@ -350,14 +447,15 @@
         r.pagesDone = P > 1 ? [...new Set(((prev && prev.pagesDone) || []).concat(page == null ? [] : [page]))].sort() : [0];
       };
       const syncSeg = () => { if (r.answers.length) for (let i = 0; i < segLen(); i++) seg[i] = r.answers[off() + i]; };
-      const keySeg = () => ((exam.keys || {})[r.set || 0] || []).slice(off(), off() + tpl.perPage);
+      const keySeg = () => keyOf(exam, r.set, r.roll).slice(off(), off() + tpl.perPage);
       setWarns(); rebase();
       let canvas = OMR.rectify(res, tpl, keySeg());
       const view = () => {
         const st = byRoll.get(normRoll(r.roll)), prev = doneRoll.get(normRoll(r.roll));
-        const g = grade(exam, r.answers, r.set);
+        const g = grade(exam, r.answers, r.set, r.roll);
         const probs = issues.slice(), notes = [];
-        if (r.roll && !st && students.length) probs.push(`রোল ${r.roll} ছাত্রের তালিকায় নেই`);
+        if (r.roll && !st && students.length && !exam.perStudent) probs.push(`রোল ${r.roll} ছাত্রের তালিকায় নেই`);
+        if (exam.perStudent && r.roll && !(exam.pkeys || {})[normRoll(r.roll)]) probs.push(`রোল ${r.roll} এর জন্য কোনো প্রশ্নপত্র বানানো হয়নি, তাই উত্তরপত্রও নেই।`);
         if (prev && prev.id !== r.id) {
           if (P === 1 || (prev.pagesDone || []).includes(page)) probs.push(`রোল ${r.roll} এর ${P > 1 ? `পাতা ${bn(page + 1)} ` : ''}খাতা আগেই সেভ আছে। সেভ করলে আগেরটা বদলে যাবে।`);
           else notes.push(`রোল ${r.roll} এর আগের পাতার সাথে জুড়ে যাবে।`);
@@ -392,7 +490,7 @@
         const im = S.keepImg ? shrink(canvas, 2.5 / 4) : '';
         r.imgs = Object.assign({}, (prev && prev.imgs) || (prev && prev.img ? { 0: prev.img } : {}), im ? { [page || 0]: im } : {});
         r.img = r.imgs[0] || Object.values(r.imgs)[0] || '';
-        Object.assign(r, grade(exam, r.answers, r.set), { name: st ? st.name : (prev && prev.name) || '', studentId: st ? st.id : '' });
+        Object.assign(r, grade(exam, r.answers, r.set, r.roll), { name: st ? st.name : (prev && prev.name) || '', studentId: st ? st.id : '' });
         await DB.put('results', r); doneRoll.set(normRoll(r.roll), Object.assign({}, r));
         const left = P > 1 ? Array.from({ length: P }, (_, i) => i).filter(i => !r.pagesDone.includes(i)) : [];
         card.innerHTML = `<div class="row"><div class="grow"><b>রোল ${esc(r.roll)}</b> ${esc(r.name)} ${exam.sets.length ? '· সেট ' + esc(exam.sets[r.set]) : ''}${P > 1 ? ` · পাতা ${bn(page + 1)}` : ''}${left.length ? ` <span class="mut">(বাকি পাতা ${left.map(i => bn(i + 1)).join(', ')})</span>` : ''}</div><span class="pill ok">${r.nKey ? num(r.score) + ' নম্বর · ' : ''}সেভ হয়েছে</span></div>`;
@@ -407,7 +505,7 @@
     c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.6);
   }
   function answerEditor(exam, r, box, after, range) {
-    const key = (exam.keys || {})[r.set || 0] || [];
+    const key = keyOf(exam, r.set, r.roll);
     const ACode = { '-2': 'একাধিক', '-3': 'অস্পষ্ট', '-4': 'বাইরে' };
     const [lo, hi] = range || [0, r.answers.length];
     box.innerHTML = `<p class="mut">ছাত্রের দাগ ঠিকমতো পড়া না হলে এখানে ঠিক করো। নীল বর্ডার = সঠিক উত্তর।</p><div class="keygrid">${r.answers.slice(lo, hi).map((a, j) => { const i = lo + j; return `<div class="kq ${a < -1 ? 'flag' : ''}" title="${ACode[a] || ''}"><b>${bn(i + 1)}</b>${Array.from({ length: exam.nOpt }, (_, o) =>
@@ -429,7 +527,7 @@
     // per question analysis
     const P = tplOf(exam).pages, pagesLeft = r => P > 1 ? Array.from({ length: P }, (_, i) => i).filter(i => !(r.pagesDone || [0]).includes(i)) : [];
     const noKey = keyMissing(exam).length;
-    const qa = Array.from({ length: exam.nQ }, (_, i) => { let c = 0, n = 0; rs.forEach(r => { const k = ((exam.keys || {})[r.set || 0] || [])[i]; if (k == null) return; n++; if (r.answers[i] === k) c++; }); return n ? c / n : null; });
+    const qa = Array.from({ length: exam.nQ }, (_, i) => { let c = 0, n = 0; rs.forEach(r => { const k = keyOf(exam, r.set, r.roll)[i]; if (k == null) return; n++; if (r.answers[i] === k) c++; }); return n ? c / n : null; });
     el.innerHTML = `${noKey ? `<div class="probs noprint">উত্তরপত্র অসম্পূর্ণ, তাই নম্বর পুরো হিসাব হয়নি। <a href="#/exam/${exam.id}/key">উত্তরপত্র দাও</a>, সব খাতার নম্বর নিজে থেকে হিসাব হবে।</div>` : ''}
       <div class="card"><div class="mut">${esc(examLine(exam))}</div><div class="stat"><div><b>${bn(rs.length)}</b>খাতা</div><div><b>${num(Math.max(...sc))}</b>সর্বোচ্চ</div><div><b>${num(avg)}</b>গড়</div><div><b>${num(Math.min(...sc))}</b>সর্বনিম্ন</div><div><b>${num(rs[0].full)}</b>পূর্ণমান</div></div>
       <div class="row noprint" style="margin-top:10px"><button id="r_csv">Excel (CSV) ডাউনলোড</button><button class="btn2" id="r_print">মেধাতালিকা প্রিন্ট</button></div></div>
@@ -458,7 +556,7 @@
     const exam = await DB.get('exams', r.examId);
     head(`রোল ${r.roll}`, `#/exam/${exam.id}/results`);
     const render = () => {
-      Object.assign(r, grade(exam, r.answers, r.set));
+      Object.assign(r, grade(exam, r.answers, r.set, r.roll));
       main.innerHTML = `<div class="card"><div class="score">${num(r.score)} <span class="mut">/ ${num(r.full)}</span></div><div><b>${esc(r.name)}</b> · রোল ${esc(r.roll)} ${exam.sets.length ? '· সেট ' + esc(exam.sets[r.set]) : ''}</div>
         <div class="mut">সঠিক ${bn(r.correct)} · ভুল ${bn(r.wrong)} · খালি ${bn(r.blank)} · ${esc(exam.name)}</div>${r.edited ? '<div class="mut">হাতে সংশোধন করা হয়েছে</div>' : ''}</div>
         <div class="card" id="edbox"></div>

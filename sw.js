@@ -1,5 +1,5 @@
 // Offline support: network first, fall back to the cached copy.
-const C = 'omr-v2', FILES = ['./', 'index.html', 'app.js', 'omr.js', 'sheet.js', 'db.js', 'manifest.json', 'icon.svg'];
+const C = 'omr-v3', FILES = ['./', 'index.html', 'app.js', 'omr.js', 'sheet.js', 'db.js', 'qgen.js', 'manifest.json', 'icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
