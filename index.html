@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>OMR চেকার</title>
+<meta name="theme-color" content="#1f4e79">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--pri:#1f4e79;--pri2:#2b6cb0;--bg:#f3f5f8;--card:#fff;--txt:#1d2733;--mut:#6b7787;--ok:#2e7d32;--bad:#c62828;--warn:#b26a00;--line:#e2e6ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Noto Sans Bengali','Hind Siliguri',system-ui,sans-serif;background:var(--bg);color:var(--txt);font-size:15px;padding-bottom:72px}
+header{position:sticky;top:0;z-index:5;background:var(--pri);color:#fff;display:flex;align-items:center;gap:8px;padding:10px 12px;min-height:52px}
+header h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header button{background:none;border:0;color:#fff;font-size:22px;padding:2px 8px;cursor:pointer}
+main{max-width:860px;margin:0 auto;padding:12px}
+nav.bottom{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;z-index:5}
+nav.bottom a{flex:1;text-align:center;padding:9px 4px 10px;color:var(--mut);text-decoration:none;font-size:13px}
+nav.bottom a b{display:block;font-size:20px;line-height:1.1}
+nav.bottom a.on{color:var(--pri);font-weight:700}
+.card{background:var(--card);border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.card h3{margin:0 0 8px;font-size:16px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1 1 140px}
+label{display:block;font-size:13px;color:var(--mut);margin:8px 0 3px}
+input,select,textarea{width:100%;padding:9px 10px;border:1px solid #cfd6df;border-radius:8px;font:inherit;background:#fff}
+textarea{min-height:80px}
+button,.btn{font:inherit;border:0;border-radius:8px;padding:9px 14px;background:var(--pri2);color:#fff;cursor:pointer;display:inline-block;text-decoration:none;text-align:center}
+.btn2{background:#e8eef6;color:var(--pri)}
+.btnr{background:#fdecea;color:var(--bad)}
+.btnok{background:var(--ok)}
+.big{width:100%;padding:13px;font-size:16px;margin-top:8px}
+.mut{color:var(--mut);font-size:13px}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}
+.tabs a{padding:8px 13px;border-radius:20px;background:#fff;color:var(--txt);text-decoration:none;white-space:nowrap;font-size:14px;border:1px solid var(--line)}
+.tabs a.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.list .item{display:flex;align-items:center;gap:10px;padding:11px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.list .item:last-child{border:0}
+.item .grow{flex:1;min-width:0}
+.pill{font-size:12px;padding:2px 8px;border-radius:10px;background:#eef2f7;color:var(--mut);white-space:nowrap}
+.pill.ok{background:#e6f4ea;color:var(--ok)}.pill.bad{background:#fdecea;color:var(--bad)}.pill.warn{background:#fff4e0;color:var(--warn)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left}
+th{background:#f7f9fb;font-weight:600}
+td.n,th.n{text-align:right}
+.scroll{overflow-x:auto}
+.keygrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 14px}
+.kq{display:flex;align-items:center;gap:4px}
+.kq b{width:30px;text-align:right;font-size:13px;color:var(--mut)}
+.op{width:27px;height:27px;border-radius:50%;border:1.5px solid #c9a3b5;background:#fff;color:#a04070;font-size:12px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+.op.on{background:#222;color:#fff;border-color:#222}
+.op.good{background:var(--ok);border-color:var(--ok);color:#fff}
+.op.wrong{background:var(--bad);border-color:var(--bad);color:#fff}
+.op.key{border:2.5px solid #1565c0}
+.kq.flag b{color:var(--warn);font-weight:700}
+.sheetprev{background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.sheetprev svg{width:100%;height:auto;display:block}
+.score{font-size:30px;font-weight:700;color:var(--pri)}
+.probs{background:#fff4e0;border-radius:8px;padding:8px 12px;color:#7a4a00;font-size:14px;margin:8px 0}
+.probs.bad{background:#fdecea;color:#8e1c1c}
+.scanimg{width:100%;border-radius:8px;border:1px solid var(--line)}
+.stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
+.stat div{background:#f6f8fb;border-radius:10px;padding:10px;text-align:center}
+.stat b{display:block;font-size:22px;color:var(--pri)}
+.bar{height:8px;background:#eef2f7;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;display:none;z-index:20;max-width:90%}
+.hide{display:none!important}
+.chk{display:flex;align-items:center;gap:8px;margin:8px 0}.chk input{width:auto}
+.empty{text-align:center;color:var(--mut);padding:30px 10px}
+@media print{header,nav,.noprint{display:none!important}body{padding:0;background:#fff}.card{box-shadow:none}}
+</style>
+</head>
+<body>
+<header><button id="back" class="hide" aria-label="পেছনে">‹</button><h1 id="title">OMR চেকার</h1></header>
+<main id="main"></main>
+<nav class="bottom">
+  <a href="#/" data-n="exams"><b>📝</b>পরীক্ষা</a>
+  <a href="#/batches" data-n="batches"><b>👥</b>ছাত্র</a>
+  <a href="#/settings" data-n="settings"><b>⚙️</b>সেটিংস</a>
+</nav>
+<div id="toast"></div>
+<input type="file" id="cam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="gal" accept="image/*" multiple class="hide">
+<input type="file" id="anyfile" class="hide">
+<script src="db.js"></script>
+<script src="sheet.js"></script>
+<script src="omr.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
