@@ -62,9 +62,11 @@ td.n,th.n{text-align:right}
 .probs{background:#fff4e0;border-radius:8px;padding:8px 12px;color:#7a4a00;font-size:14px;margin:8px 0}
 .probs.bad{background:#fdecea;color:#8e1c1c}
 .scanimg{width:100%;border-radius:8px;border:1px solid var(--line)}
-.stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
-.stat div{background:#f6f8fb;border-radius:10px;padding:10px;text-align:center}
-.stat b{display:block;font-size:22px;color:var(--pri)}
+.stat{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.stat div{background:#f6f8fb;border-radius:999px;padding:2px 9px;font-size:13px;color:#555;white-space:nowrap}
+.stat b{font-size:14px;color:var(--pri);margin-right:3px}
+.rowsm{gap:6px}.rowsm{flex-wrap:nowrap}.rowsm>*{flex:0 1 auto!important;width:auto!important;padding:5px 10px!important;font-size:13px!important;min-height:0!important;margin:0!important;white-space:nowrap}
+.stat div{padding:1px 7px}
 .bar{height:8px;background:#eef2f7;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
 #toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;display:none;z-index:20;max-width:90%}
 .hide{display:none!important}
@@ -85,11 +87,11 @@ td.n,th.n{text-align:right}
 <input type="file" id="cam" accept="image/*" capture="environment" class="hide">
 <input type="file" id="gal" accept="image/*" multiple class="hide">
 <input type="file" id="anyfile" class="hide">
-<script src="db.js?v=12"></script>
-<script src="sheet.js?v=12"></script>
-<script src="omr.js?v=12"></script>
-<script src="qgen.js?v=12"></script>
-<script src="ai.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="db.js?v=13"></script>
+<script src="sheet.js?v=13"></script>
+<script src="omr.js?v=13"></script>
+<script src="qgen.js?v=13"></script>
+<script src="ai.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>
