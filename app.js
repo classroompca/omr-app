@@ -30,7 +30,10 @@
     return { correct: c, wrong: w, blank: b, invalid: inv, nKey, score, full: Math.round(nKey * exam.mark * 100) / 100 };
   }
   const setName = (exam, i) => exam.sets.length ? exam.sets[i] : '';
-  const tplOf = exam => SHEET.paged({ nQ: exam.nQ, nOpt: exam.nOpt, rollDigits: exam.rollDigits, sets: exam.sets, codeDigits: exam.codeDigits || 0, lang: exam.lang });
+  // the printed sheet can have more question rows than the exam uses (pre-printed stock sheets): only 1..nQ are graded
+  const tplOf = exam => SHEET.paged({ nQ: Math.max(exam.nQ, exam.sheetQ || 0), nOpt: exam.nOpt, rollDigits: exam.rollDigits, sets: exam.sets, codeDigits: exam.codeDigits || 0, lang: exam.lang });
+  // sheet pages that actually hold graded questions (a big stock sheet may have unused later pages)
+  const needP = exam => { const t = tplOf(exam); return Math.max(1, Math.ceil(exam.nQ / t.perPage)); };
   // the sheet header (name, address, logo) always comes from the institution's registration
   const instAddr = I => [I.address, I.district, I.mobile].filter(Boolean).join(' · ');
   const design = () => { const D = Object.assign({}, SHEET.DEFAULT_DESIGN, S.design || {}), I = S.inst;
@@ -121,7 +124,7 @@
     const results = isNew ? [] : await DB.by('results', 'exam', ex.id);
     const locked = results.length > 0;
     ex = ex || { name: '', cls: Object.keys(instClasses())[0] || '', subject: '', examCode: '', batchId: '', date: new Date().toISOString().slice(0, 10), nQ: S.nQ, nOpt: S.nOpt, rollDigits: S.rollDigits,
-      sets: S.nSets ? ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ'].slice(0, S.nSets) : [], lang: S.lang, mark: S.mark, neg: S.neg, invalidWrong: S.invalidWrong, codeDigits: S.codeDigits || 0, code: '', keys: {} };
+      sets: S.nSets ? ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ'].slice(0, S.nSets) : [], lang: S.lang, mark: S.mark, neg: S.neg, invalidWrong: S.invalidWrong, codeDigits: S.codeDigits || 0, code: '', keys: {}, sheetQ: S.sheetQ || 0 };
     head(isNew ? 'নতুন পরীক্ষা' : 'পরীক্ষা সম্পাদনা', isNew ? '#/' : `#/exam/${ex.id}/scan`);
     main.innerHTML = `<div class="card">
       <div class="row"><div><label>শ্রেণি</label><select id="f_cls"></select></div><div><label>বিষয়</label><select id="f_subject"></select></div></div>
@@ -132,6 +135,9 @@
       <label>ব্যাচ</label><select id="f_batch"></select>
       </div><div class="card"><h3>OMR শিট</h3>${locked ? '<div class="probs">এই পরীক্ষার খাতা স্ক্যান হয়ে গেছে, তাই শিটের মাপ আর বদলানো যাবে না।</div>' : ''}
       <div class="row"><div><label>প্রশ্ন সংখ্যা (১–৩০০)</label><input id="f_nQ" type="number" min="1" max="300" value="${ex.nQ}"></div>
+      <div><label>OMR শিটে প্রশ্নের ঘর</label><input id="f_sheetQ" type="number" min="1" max="300" value="${ex.sheetQ > ex.nQ ? ex.sheetQ : ''}" placeholder="প্রশ্ন সংখ্যার সমান"></div></div>
+      <p class="mut" style="margin-top:2px">আগে থেকে ছাপানো বড় শিট (যেমন ১০০ প্রশ্নের) দিয়ে ছোট পরীক্ষা (যেমন ৬০ প্রশ্ন) নিতে চাইলে এখানে শিটের মাপ (১০০) লিখুন। শুধু ১ থেকে প্রশ্ন সংখ্যা পর্যন্ত নম্বর গোনা হবে, বাকি ঘর খালি থাকলেও কোনো সমস্যা নেই। রোলের ঘর, অপশন, সেট আর কোডের ঘর ছাপানো শিটের সাথে মিলতে হবে।</p>
+      <div class="row">
       <div><label>প্রতি প্রশ্নে অপশন</label><select id="f_nOpt">${[2, 3, 4, 5, 6].map(n => `<option ${n === ex.nOpt ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
       <div class="row"><div><label>রোল নম্বরের ঘর</label><select id="f_roll">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<option ${n === ex.rollDigits ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div><label>সেট (প্রশ্নের সেট কোড)</label><select id="f_sets">${[0, 2, 3, 4, 5, 6].map(n => `<option value="${n}" ${n === ex.sets.length ? 'selected' : ''}>${n ? n + 'টি সেট' : 'সেট নেই'}</option>`).join('')}</select></div></div>
@@ -158,9 +164,9 @@
       const bl = batches.filter(b => !b.cls || b.cls === k);
       $('f_batch').innerHTML = `<option value="">সব ছাত্র (${esc(clsName(k) || 'সব')})</option>` + bl.map(b => `<option value="${b.id}" ${b.id === ex.batchId ? 'selected' : ''}>${esc(b.name)}</option>`).join(''); };
     $('f_cls').onchange = fillSub; fillSub();
-    const pagesNote = () => { const n = +$('f_nQ').value; try { const t = tplOf({ nQ: n, nOpt: +$('f_nOpt').value, rollDigits: +$('f_roll').value, sets: [], codeDigits: +$('f_cd').value });
+    const pagesNote = () => { const n = Math.max(+$('f_nQ').value, +$('f_sheetQ').value || 0); try { const t = tplOf({ nQ: n, nOpt: +$('f_nOpt').value, rollDigits: +$('f_roll').value, sets: [], codeDigits: +$('f_cd').value });
       $('f_pages').textContent = t.pages > 1 ? `${bn(n)}টি প্রশ্ন ${bn(t.pages)} পাতার শিটে হবে (প্রতি পাতায় ${bn(t.perPage)}টি)। প্রতিটি পাতা আলাদা স্ক্যান করলে একই রোলের খাতায় জুড়ে যাবে।` : ''; } catch (e) { $('f_pages').textContent = ''; } };
-    ['f_nQ', 'f_nOpt', 'f_roll', 'f_cd'].forEach(i => $(i).addEventListener('input', pagesNote)); pagesNote();
+    ['f_nQ', 'f_sheetQ', 'f_nOpt', 'f_roll', 'f_cd'].forEach(i => $(i).addEventListener('input', pagesNote)); pagesNote();
     const qsets = await getQsets();
     $('f_qset').innerHTML = `<option value="">অ্যাপের নমুনা ছাঁচ (পদার্থ/রসায়ন, ১০ ধরনের)</option>` + qsets.map(q => `<option value="${q.id}" ${q.id === ex.qset ? 'selected' : ''}>${esc(q.name)} (${bn(q.specs.length)}টি প্রশ্ন)</option>`).join('');
     const qsNote = () => { const q = qsets.find(x => x.id === $('f_qset').value), n = +$('f_nQ').value;
@@ -170,14 +176,17 @@
     if (locked || (ex.prolls || []).length) $('f_qset').disabled = true;
     const psSync = () => { $('f_qsw').style.display = $('f_ps').checked ? '' : 'none'; if ($('f_ps').checked) { $('f_nOpt').value = '4'; $('f_sets').value = '0'; $('f_lang').value = 'bn'; } ['f_nOpt', 'f_sets', 'f_lang'].forEach(i => $(i).disabled = locked || $('f_ps').checked); };
     $('f_ps').onchange = psSync; psSync();
-    if (locked) ['f_nQ', 'f_nOpt', 'f_roll', 'f_sets', 'f_lang', 'f_cd', 'f_ps'].forEach(i => $(i).disabled = true);
+    if (locked) ['f_nQ', 'f_sheetQ', 'f_nOpt', 'f_roll', 'f_sets', 'f_lang', 'f_cd', 'f_ps'].forEach(i => $(i).disabled = true);
     $('f_save').onclick = async () => {
       const name = $('f_name').value.trim(); if (!name) return toast('পরীক্ষার নাম লিখুন');
       const nQ = +$('f_nQ').value, nOpt = +$('f_nOpt').value, nSets = +$('f_sets').value, lang = $('f_lang').value;
       if (!(nQ >= 1 && nQ <= 300)) return toast('প্রশ্ন সংখ্যা ১ থেকে ৩০০ এর মধ্যে দিন');
+      const sq = +toEn($('f_sheetQ').value) || 0;
+      if (sq && (sq < nQ || sq > 300)) return toast('শিটের ঘর প্রশ্ন সংখ্যার সমান বা বেশি হবে (সর্বোচ্চ ৩০০)', 4000);
+      const sheetQ = locked ? (ex.sheetQ || 0) : (sq > nQ ? sq : 0);
       const L = SHEET.LABELS[lang];
       const e = Object.assign({}, ex, { id: ex.id || DB.uid(), created: ex.created || Date.now(), name, cls: $('f_cls').value, subject: $('f_subject').value, examCode: $('f_ecode').value.trim(), date: $('f_date').value, smsTitle: $('f_smst').value.trim(),
-        batchId: $('f_batch').value, nQ, nOpt, rollDigits: +$('f_roll').value, sets: locked ? ex.sets : L.slice(0, nSets), lang, codeDigits: +$('f_cd').value, code: $('f_code').value.trim(),
+        batchId: $('f_batch').value, nQ, sheetQ, nOpt, rollDigits: +$('f_roll').value, sets: locked ? ex.sets : L.slice(0, nSets), lang, codeDigits: +$('f_cd').value, code: $('f_code').value.trim(),
         mark: +$('f_mark').value || 0, neg: Math.abs(+$('f_neg').value || 0), invalidWrong: $('f_inv').checked, perStudent: locked ? !!ex.perStudent : $('f_ps').checked, qset: $('f_qset').disabled ? (ex.qset || '') : $('f_qset').value });
       if (e.perStudent) { e.qseed = e.qseed || (e.examCode || '') + '|' + e.id; if (!locked && (e.nQ !== ex.nQ || (e.qset || '') !== (ex.qset || ''))) { e.prolls = []; e.pkeys = {}; e.qspecs = null; } }
       if (e.code && (!/^\d+$/.test(e.code) || e.code.length > e.codeDigits)) return toast(`কোড হবে সর্বোচ্চ ${bn(e.codeDigits)} অঙ্কের সংখ্যা`, 4000);
@@ -187,6 +196,7 @@
       const keys = {}; for (let s = 0; s < Math.max(1, e.sets.length); s++) keys[s] = Array.from({ length: nQ }, (_, i) => { const k = ((ex.keys || {})[s] || [])[i]; return k != null && k < nOpt ? k : null; });
       e.keys = keys;
       await DB.put('exams', e);
+      if (isNew && (S.sheetQ || 0) !== sheetQ) { S.sheetQ = sheetQ; await DB.setKV('settings', S); }
       if (!isNew) await regrade(e);
       toast('সেভ হয়েছে');
       location.hash = isNew ? `#/exam/${e.id}/sheet` : `#/exam/${e.id}/scan`;
@@ -297,16 +307,19 @@
     const tpl = tplOf(exam), D = design(), line = examLine(exam), P = tpl.pages;
     const fill = exam.code ? { code: exam.code } : {};
     const students = (await examStudents(exam)).sort((a, b) => (+a.roll || 0) - (+b.roll || 0));
-    const pagesOf = (f, nm) => Array.from({ length: P }, (_, p) => SHEET.svg(tpl, D, { exam: line + (nm ? ' — ' + nm : ''), fill: f, page: p }));
+    const pagesOf = (f, nm, gen) => Array.from({ length: P }, (_, p) => SHEET.svg(tpl, D, { exam: gen ? '' : line + (nm ? ' — ' + nm : ''), fill: f, page: p }));
+    const extra = exam.sheetQ > exam.nQ;
     const miss = keyMissing(exam);
     el.innerHTML = `${miss.length ? `<div class="probs">উত্তরপত্র এখনো দেওয়া হয়নি বা অসম্পূর্ণ। সমস্যা নেই, খাতা স্ক্যান করে রাখা যাবে; পরে <a href="#/exam/${exam.id}/key">উত্তরপত্র</a> দিলে নম্বর হিসাব হবে।</div>` : ''}
       <div class="card"><p class="mut">A4 কাগজে, "Scale 100%" / "Actual size" দিয়ে প্রিন্ট করুন। PDF হিসেবে সেভ করলে ফাইলের নাম হবে <b>${esc(omrName(exam))}.pdf</b>। একটা প্রিন্ট করে ফটোকপিও করা যায়। ${D.color === 'gray' ? 'সাদা-কালো প্রিন্টারে চলবে।' : 'রঙিন প্রিন্ট বা প্রেসের জন্য। সাদা-কালো প্রিন্টারে প্রিন্ট করলে শিট ডিজাইনে রং "ধূসর" করুন।'}${exam.code ? ` ${esc(D.codeLabel)} ${esc(exam.code)} আগে থেকেই ভরাট করা থাকবে।` : ''}</p>
       ${P > 1 ? `<div class="probs">${bn(exam.nQ)}টি প্রশ্নের জন্য প্রতি ছাত্রের ${bn(P)} পাতার শিট লাগবে (প্রতি পাতায় ${bn(tpl.perPage)}টি প্রশ্ন)। প্রতিটি পাতায় "পাতা" ঘরটা আগে থেকেই ভরাট করা থাকে, প্রতি পাতায় রোল লিখতে হবে।</div>` : ''}
-      <div class="row"><button id="p_blank">খালি শিট প্রিন্ট${P > 1 ? ` (${bn(P)} পাতা)` : ''}</button><button class="btn2" id="p_roll" ${students.length ? '' : 'disabled'}>প্রতি ছাত্রের রোল ভরাট করা শিট (${bn(students.length)}জন)</button><a class="btn btn2" href="#/design">ডিজাইন বদলান</a></div>${twoUpBox('p_two')}</div>
+      <div class="row"><button id="p_blank">খালি শিট প্রিন্ট${P > 1 ? ` (${bn(P)} পাতা)` : ''}</button><button class="btn2" id="p_roll" ${students.length ? '' : 'disabled'}>প্রতি ছাত্রের রোল ভরাট করা শিট (${bn(students.length)}জন)</button><a class="btn btn2" href="#/design">ডিজাইন বদলান</a></div>${twoUpBox('p_two')}
+      <div class="chk"><input type="checkbox" id="p_gen"><span>সাধারণ শিট (পরীক্ষার নাম ছাড়া): একবার অনেক কপি ছাপিয়ে রাখলে এই মাপের যেকোনো পরীক্ষায় ব্যবহার করা যাবে</span></div>
+      ${extra ? `<div class="probs">শিটে ${bn(exam.sheetQ)}টি প্রশ্নের ঘর, কিন্তু এই পরীক্ষায় ${bn(exam.nQ)}টি প্রশ্ন। শুধু ১–${bn(exam.nQ)} নম্বর গোনা হবে, বাকি ঘর খালি থাকবে। আগে ছাপানো ${bn(exam.sheetQ)} প্রশ্নের শিট থাকলে নতুন করে ছাপানোর দরকার নেই।</div>` : ''}</div>
       ${P > 1 ? `<div class="tabs" id="p_tabs">${Array.from({ length: P }, (_, p) => `<a href="javascript:" data-p="${p}" class="${p ? '' : 'on'}">পাতা ${bn(p + 1)}</a>`).join('')}</div>` : ''}
       <div class="sheetprev" id="p_prev">${SHEET.svg(tpl, D, { exam: line, fill, page: 0 })}</div>`;
     el.querySelectorAll('[data-p]').forEach(a => a.onclick = () => { el.querySelectorAll('[data-p]').forEach(x => x.classList.toggle('on', x === a)); $('p_prev').innerHTML = SHEET.svg(tpl, D, { exam: line, fill, page: +a.dataset.p }); });
-    $('p_blank').onclick = () => printPages(pagesOf(fill), omrName(exam), twoUpOn('p_two'));
+    $('p_blank').onclick = () => { const gen = $('p_gen').checked; printPages(pagesOf(gen ? {} : fill, '', gen), gen ? `OMR_${tpl.nQ}Q_Blank` : omrName(exam), twoUpOn('p_two')); };
     $('p_roll').onclick = () => printPages([].concat(...students.map(s => {
       const r = normRoll(s.roll).padStart(exam.rollDigits, '0');
       if (r.length > exam.rollDigits) return [];
@@ -506,7 +519,7 @@
           if (P === 1 || (prev.pagesDone || []).includes(page)) probs.push(`রোল ${r.roll} এর ${P > 1 ? `পাতা ${bn(page + 1)} ` : ''}খাতা আগেই সেভ আছে। সেভ করলে আগেরটা বদলে যাবে।`);
           else notes.push(`রোল ${r.roll} এর আগের পাতার সাথে জুড়ে যাবে।`);
         }
-        if (P > 1) { const left = Array.from({ length: P }, (_, i) => i).filter(i => !r.pagesDone.includes(i)); if (left.length) notes.push(`বাকি পাতা: ${left.map(i => bn(i + 1)).join(', ')}`); }
+        if (P > 1) { const left = Array.from({ length: needP(exam) }, (_, i) => i).filter(i => !r.pagesDone.includes(i)); if (left.length) notes.push(`বাকি পাতা: ${left.map(i => bn(i + 1)).join(', ')}`); }
         if (!g.nKey) notes.push('উত্তরপত্র এখনো দেওয়া হয়নি, তাই নম্বর ০ দেখাচ্ছে। উত্তরপত্র দিলে নিজে থেকে হিসাব হবে।');
         card.innerHTML = `<div class="row" style="align-items:flex-start"><div style="flex:1 1 200px">
           <div class="score">${g.nKey ? `${num(g.score)} <span class="mut">/ ${num(g.full)}</span>` : '<span class="mut">উত্তরপত্র নেই</span>'}</div>
@@ -541,7 +554,7 @@
         r.img = r.imgs[0] || Object.values(r.imgs)[0] || '';
         Object.assign(r, grade(exam, r.answers, r.set, r.roll), { name: st ? st.name : (prev && prev.name) || '', studentId: st ? st.id : '' });
         await DB.put('results', r); doneRoll.set(normRoll(r.roll), Object.assign({}, r));
-        const left = P > 1 ? Array.from({ length: P }, (_, i) => i).filter(i => !r.pagesDone.includes(i)) : [];
+        const left = P > 1 ? Array.from({ length: needP(exam) }, (_, i) => i).filter(i => !r.pagesDone.includes(i)) : [];
         card.innerHTML = `<div class="row"><div class="grow"><b>রোল ${esc(r.roll)}</b> ${esc(r.name)} ${exam.sets.length ? '· সেট ' + esc(exam.sets[r.set]) : ''}${P > 1 ? ` · পাতা ${bn(page + 1)}` : ''}${left.length ? ` <span class="mut">(বাকি পাতা ${left.map(i => bn(i + 1)).join(', ')})</span>` : ''}</div><span class="pill ok">${r.nKey ? num(r.score) + ' নম্বর · ' : ''}সেভ হয়েছে</span>${r.nKey && left.length === 0 ? '<button class="btn2 sm_go">📩 SMS</button>' : ''}<button class="btn2 rsc2">🔄 পুনরায় স্ক্যান</button></div><div class="sm_here"></div>`;
         card.querySelector('.rsc2').onclick = rescan;
         const sg = card.querySelector('.sm_go'); if (sg) sg.onclick = async () => { const fresh = await DB.get('results', r.id);
@@ -577,7 +590,7 @@
     const sc = rs.map(r => r.score), avg = sc.reduce((a, b) => a + b, 0) / sc.length;
     const seen = new Set(rs.map(r => normRoll(r.roll))), absent = students.filter(s => !seen.has(normRoll(s.roll)));
     // per question analysis
-    const P = tplOf(exam).pages, pagesLeft = r => P > 1 ? Array.from({ length: P }, (_, i) => i).filter(i => !(r.pagesDone || [0]).includes(i)) : [];
+    const P = tplOf(exam).pages, pagesLeft = r => P > 1 ? Array.from({ length: needP(exam) }, (_, i) => i).filter(i => !(r.pagesDone || [0]).includes(i)) : [];
     const noKey = keyMissing(exam).length;
     const qa = Array.from({ length: exam.nQ }, (_, i) => { let c = 0, n = 0; rs.forEach(r => { const k = keyOf(exam, r.set, r.roll)[i]; if (k == null) return; n++; if (r.answers[i] === k) c++; }); return n ? c / n : null; });
     el.innerHTML = `${noKey ? `<div class="probs noprint">উত্তরপত্র অসম্পূর্ণ, তাই নম্বর পুরো হিসাব হয়নি। <a href="#/exam/${exam.id}/key">উত্তরপত্র দিন</a>, সব খাতার নম্বর নিজে থেকে হিসাব হবে।</div>` : ''}
