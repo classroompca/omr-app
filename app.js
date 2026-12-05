@@ -266,7 +266,7 @@
         </div><button class="big" id="k_save">উত্তরপত্র সেভ করুন</button>
         <div class="card"><h3>ভুল/বাতিল প্রশ্নে নম্বর${exam.sets.length ? ` (সেট ${esc(exam.sets[set])})` : ''}</h3><p class="mut">প্রশ্ন বা অপশন ভুল হলে সেই প্রশ্নে ছাত্ররা কী দাগ দিয়েছে তা না দেখে নম্বর দেওয়া হবে। আগে স্ক্যান করা সব খাতার নম্বর নিজে থেকে নতুন করে হিসাব হবে।</p>
         <div id="k_bl">${Object.keys(B).length ? Object.entries(B).sort((a, b) => a[0] - b[0]).map(([q, x]) => `<div class="item" style="padding:6px 0"><span class="grow"><b>প্রশ্ন ${bn(+q + 1)}</b>: ${num(x.m)} নম্বর${+x.m === +exam.mark ? ' (পূর্ণ)' : ' (আংশিক)'}, ${x.who === 'answered' ? 'যারা দাগ দিয়েছে শুধু তারা' : 'সবাই'}</span><button class="btnr" data-bdel="${q}">বাদ দিন</button></div>`).join('') : '<p class="mut">কোনো প্রশ্ন দেওয়া হয়নি।</p>'}</div>
-        <div class="row"><div><label>প্রশ্ন নম্বর</label><input id="k_bq" inputmode="numeric" autocomplete="off" placeholder="যেমন ১৬"></div>
+        <div class="row"><div><label>প্রশ্ন নম্বর</label><select id="k_bq">${Array.from({ length: exam.nQ }, (_, i) => i).filter(i => !B[i]).map(i => `<option value="${i + 1}">প্রশ্ন ${bn(i + 1)}${key[i] != null ? ` (উত্তর ${optLab(exam, key[i])})` : ''}</option>`).join('')}</select></div>
         <div><label>নম্বর</label><select id="k_bm"><option value="full">পূর্ণ নম্বর (${num(exam.mark)})</option><option value="part">আংশিক নম্বর</option></select></div>
         <div id="k_bpw" class="hide"><label>কত নম্বর</label><input id="k_bp" type="number" step="0.01" min="0" value="${Math.round(exam.mark / 2 * 100) / 100}"></div>
         <div><label>কারা পাবে</label><select id="k_bw"><option value="all">সবাই (খালি রাখলেও)</option><option value="answered">যারা দাগ দিয়েছে শুধু তারা</option></select></div></div>
@@ -313,6 +313,7 @@
         render(); toast(`শিট থেকে উত্তর বসানো হয়েছে${tpl.pages > 1 ? ` (পাতা ${bn((res.page || 0) + 1)})` : ''}, মিলিয়ে দেখে সেভ করুন`, 4000);
       });
       const saveB = async msg => { await DB.put('exams', exam); await regrade(exam); const n = (await DB.by('results', 'exam', exam.id)).length; render(); toast(msg + (n ? `, ${bn(n)}টি খাতার নম্বর নতুন করে হিসাব হলো` : ''), 3500); };
+      el.querySelectorAll('.keygrid .kq b').forEach(bq => { bq.style.cursor = 'pointer'; bq.title = 'ভুল/বাতিল প্রশ্নে নম্বর দিতে চাপুন'; bq.onclick = () => { const v = toEn(bq.textContent); if ($('k_bq').querySelector(`option[value="${v}"]`)) { $('k_bq').value = v; $('k_bq').scrollIntoView({ block: 'center' }); } }; });
       $('k_bm').onchange = () => $('k_bpw').classList.toggle('hide', $('k_bm').value !== 'part');
       $('k_badd').onclick = async () => { const q = +toEn($('k_bq').value) - 1; if (!(q >= 0 && q < exam.nQ)) return toast(`প্রশ্ন নম্বর ১ থেকে ${bn(exam.nQ)} এর মধ্যে দিন`);
         const m = $('k_bm').value === 'full' ? +exam.mark : +$('k_bp').value; if (!(m >= 0) || m > exam.mark) return toast(`নম্বর ০ থেকে ${num(exam.mark)} এর মধ্যে দিন`);
@@ -637,6 +638,55 @@
     box.querySelector('#edok').onclick = () => { box.innerHTML = ''; after(); };
   }
 
+  // ---------- result notice: A4, institution header, merit list, signatures (for the notice board) ----------
+  function printResults(exam, rs, absent, st) {
+    const I = S.inst || {}, d = exam.date ? new Date(exam.date + 'T00:00') : new Date(exam.created || Date.now());
+    const date = `${bn(d.getDate())} ${MONTHS_BN[d.getMonth()]} ${bn(d.getFullYear())}`, full = rs[0].full;
+    const sets = exam.sets.length > 0, pct = r => full ? Math.round(r.score / full * 100) : 0;
+    const medal = ['🥇', '🥈', '🥉'], tone = ['#fff6d6', '#f1f3f6', '#fbeee3'];
+    const top = rs.filter(r => r.rank <= 3).slice(0, 3);
+    const meta = [exam.cls ? clsName(exam.cls) : '', exam.subject, exam.examCode ? 'কোড: ' + exam.examCode : '', 'তারিখ: ' + date].filter(Boolean).join('  •  ');
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc((exam.name + ' Result').replace(/[\\/:*?"<>|]/g, '_'))}</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+@page{size:A4;margin:12mm 12mm 14mm}*{box-sizing:border-box}
+body{margin:0;font-family:'Noto Sans Bengali',sans-serif;color:#1d2733;font-size:11pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.band{height:6px;background:linear-gradient(90deg,#1f4e79,#2b6cb0 60%,#c9a227);border-radius:3px;margin-bottom:10px}
+.hd{display:flex;align-items:center;gap:14px;padding:0 0 10px;border-bottom:3px double #1f4e79}
+.hd img{width:64px;height:64px;object-fit:contain}
+.hd .t{flex:1;text-align:center}.hd h1{margin:0;font-size:22pt;font-weight:800;color:#1f4e79;line-height:1.2}
+.hd .a{font-size:10pt;color:#555;margin-top:2px}.hd .sp{width:64px}
+.rib{margin:12px auto 4px;text-align:center}.rib span{display:inline-block;background:#1f4e79;color:#fff;font-weight:700;font-size:13pt;padding:4px 26px;border-radius:999px;letter-spacing:.5px}
+.ex{text-align:center;font-size:15pt;font-weight:700;margin:6px 0 2px}.mt{text-align:center;color:#555;font-size:10pt}
+.sum{display:flex;justify-content:center;gap:0;margin:12px 0;border:1px solid #d5dde8;border-radius:10px;overflow:hidden}
+.sum div{flex:1;text-align:center;padding:6px 4px;border-right:1px solid #d5dde8}.sum div:last-child{border-right:0}
+.sum b{display:block;font-size:14pt;color:#1f4e79}.sum small{color:#666;font-size:9pt}
+.top{display:flex;gap:10px;margin:4px 0 12px}.top>div{flex:1;border-radius:10px;padding:8px 10px;border:1px solid #e3d9b8;text-align:center}
+.top .m{font-size:20pt;line-height:1}.top .nm{font-weight:700;font-size:11.5pt;margin-top:2px}.top .s{color:#555;font-size:9.5pt}
+table{width:100%;border-collapse:collapse}thead{display:table-header-group}tr{page-break-inside:avoid}
+th{background:#1f4e79;color:#fff;font-weight:600;font-size:10pt;padding:6px 6px;text-align:left}
+td{padding:5px 6px;border-bottom:1px solid #e6ebf1;font-size:10.5pt}tbody tr:nth-child(even) td{background:#f7f9fc}
+.n{text-align:right}.c{text-align:center}td.sc{font-weight:700;color:#1f4e79}
+.ab{margin-top:12px;font-size:10pt;color:#444;border:1px dashed #c8d0db;border-radius:8px;padding:6px 10px}
+.sig{display:flex;justify-content:space-between;margin-top:46px;page-break-inside:avoid}.sig div{width:30%;text-align:center;border-top:1px solid #333;padding-top:4px;font-size:10pt}
+.ft{margin-top:14px;display:flex;justify-content:space-between;color:#888;font-size:8.5pt}
+</style></head><body>
+<div class="band"></div><div class="hd">${I.logo ? `<img src="${I.logo}">` : '<div class="sp"></div>'}<div class="t"><h1>${esc(I.name || '')}</h1><div class="a">${esc(instAddr(I))}${I.est ? ` • স্থাপিত ${bn(I.est)}` : ''}</div></div><div class="sp"></div></div>
+<div class="rib"><span>পরীক্ষার ফলাফল</span></div>
+<div class="ex">${esc(exam.name)}</div><div class="mt">${esc(meta)}</div>
+<div class="sum"><div><b>${bn(rs.length)}</b><small>পরীক্ষার্থী</small></div><div><b>${num(full)}</b><small>পূর্ণমান</small></div><div><b>${num(st.hi)}</b><small>সর্বোচ্চ</small></div><div><b>${num(st.avg)}</b><small>গড়</small></div><div><b>${num(st.lo)}</b><small>সর্বনিম্ন</small></div>${absent.length ? `<div><b>${bn(absent.length)}</b><small>অনুপস্থিত</small></div>` : ''}</div>
+${top.length >= 2 ? `<div class="top">${top.map(r => `<div style="background:${tone[r.rank - 1]}"><div class="m">${medal[r.rank - 1]}</div><div class="nm">${esc(r.name || 'রোল ' + r.roll)}</div><div class="s">রোল ${esc(r.roll)} • ${num(r.score)}/${num(full)}</div></div>`).join('')}</div>` : ''}
+<table><thead><tr><th class="c" style="width:9%">মেধা</th><th style="width:13%">রোল</th><th>নাম</th>${sets ? '<th class="c" style="width:7%">সেট</th>' : ''}<th class="n" style="width:9%">সঠিক</th><th class="n" style="width:8%">ভুল</th><th class="n" style="width:11%">নম্বর</th><th class="n" style="width:9%">%</th></tr></thead><tbody>
+${rs.map(r => `<tr${r.rank <= 3 ? ` style="background:${tone[r.rank - 1]}"` : ''}><td class="c"${r.rank <= 3 ? ` style="background:${tone[r.rank - 1]}"` : ''}><b>${bn(r.rank)}</b></td><td>${esc(r.roll)}</td><td>${esc(r.name || '')}</td>${sets ? `<td class="c">${esc(exam.sets[r.set] || '')}</td>` : ''}<td class="n">${bn(r.correct)}</td><td class="n">${bn(r.wrong)}</td><td class="n sc">${num(r.score)}</td><td class="n">${bn(pct(r))}%</td></tr>`).join('')}
+</tbody></table>
+${absent.length ? `<div class="ab"><b>অনুপস্থিত (${bn(absent.length)}):</b> ${absent.map(x => esc(x.roll + (x.name ? ' ' + x.name : ''))).join(', ')}</div>` : ''}
+<div class="sig"><div>শ্রেণি শিক্ষক</div><div>পরীক্ষা নিয়ন্ত্রক</div><div>পরিচালক</div></div>
+<div class="ft"><span>প্রকাশ: ${bn(new Date().getDate())} ${MONTHS_BN[new Date().getMonth()]} ${bn(new Date().getFullYear())}</span><span>OMR Checker</span></div>
+<script>document.fonts.ready.then(()=>setTimeout(()=>print(),500))<\/script></body></html>`;
+    const w = window.open('', '_blank'); if (!w) return toast('পপ-আপ বন্ধ আছে, ব্রাউজারে অনুমতি দিন');
+    w.document.write(html); w.document.close();
+  }
+
   // ---------- results ----------
   async function resultsTab(exam, el) {
     const rs = await DB.by('results', 'exam', exam.id);
@@ -659,7 +709,7 @@
       <div class="card noprint"><h3>প্রশ্নভিত্তিক বিশ্লেষণ</h3><p class="mut">কত শতাংশ ছাত্র সঠিক করেছে। কম হলে সেই টপিক আবার পড়ানো দরকার।</p>
       <div class="keygrid">${qa.map((p, i) => `<div class="kq"><b>${bn(i + 1)}</b><div class="bar" style="flex:1"><i style="width:${p == null ? 0 : Math.round(p * 100)}%;background:${p == null ? '#ccc' : p < 0.4 ? 'var(--bad)' : p < 0.7 ? 'var(--warn)' : 'var(--ok)'}"></i></div><span class="mut" style="width:38px;text-align:right">${p == null ? '–' : bn(Math.round(p * 100)) + '%'}</span></div>`).join('')}</div></div>`;
     el.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => location.hash = `#/result/${tr.dataset.id}`);
-    $('r_print').onclick = () => print();
+    $('r_print').onclick = () => printResults(exam, rs, absent, { avg, hi: Math.max(...sc), lo: Math.min(...sc) });
     $('r_csv').onclick = () => {
       const L = q => q;
       const head = ['মেধা', 'রোল', 'নাম'].concat(exam.sets.length ? ['সেট'] : [], ['সঠিক', 'ভুল', 'খালি', 'নম্বর'], Array.from({ length: exam.nQ }, (_, i) => 'প্র' + (i + 1)));
