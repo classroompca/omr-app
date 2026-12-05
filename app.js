@@ -938,7 +938,7 @@
       <p class="mut">#exam_title প্রতিটি পরীক্ষার সেটিংসে নিজে লিখুন (না লিখলে পরীক্ষার নাম বসবে)। #exam_date পরীক্ষার তারিখ থেকে নিজে আসবে। #institute হলো নিচের "SMS-এ প্রতিষ্ঠানের নাম"। খরচ কম রাখতে মেসেজ ইংরেজিতে রাখুন: ইংরেজিতে ১৬০ অক্ষরে ১টি SMS, বাংলায় মাত্র ৭০ অক্ষরে।</p>
       <div class="chk"><input type="checkbox" id="g_wrong" ${S.smsWrong === false ? '' : 'checked'}><span>মেসেজে ভুল প্রশ্ন ও সঠিক উত্তর পাঠান (#wrong_answers, যেমন Wrong:3B,7D মানে ৩ নম্বরের উত্তর B, ৭ নম্বরের D)। কোনো ভুল না থাকলে লাইনটা বাদ যাবে।</span></div>
       <div class="chk"><input type="checkbox" id="g_fit" ${S.smsFit === false ? '' : 'checked'}><span>খরচ কম রাখতে মেসেজ ১টি SMS-এর মধ্যে রাখুন (ভুল বেশি হলে শেষেরগুলো বাদ দিয়ে লেখা হবে +৫ এর মতো)</span></div>
-      <label>SMS-এ প্রতিষ্ঠানের নাম (#institute)</label><input id="g_short" value="${esc((S.inst || {}).short || '')}" placeholder="${esc((S.inst || {}).name || 'যেমন: PCA')}">
+      <label>SMS-এ প্রতিষ্ঠানের নাম (#institute)</label><input id="g_short" value="${esc((S.inst || {}).short || '')}" placeholder="${esc((S.inst || {}).name || 'যেমন: ABC')}">
       <label>যাদের নম্বরে যাবে (নিজে থেকে)</label>${WHO.map(([k]) => `<div class="chk"><input type="checkbox" data-who="${k}" ${smsWho()[k] ? 'checked' : ''}><span>${WHO_OF[k]} মোবাইল</span></div>`).join('')}
       <div class="row"><button class="btn2" id="g_smssave">SMS সেটিংস সেভ করুন</button><button class="btn2" id="g_smsdef">ডিফল্ট লেখায় ফেরত</button></div></div>
       <div class="card"><h3>নতুন পরীক্ষার ডিফল্ট</h3>
@@ -950,7 +950,8 @@
       <div class="chk"><input type="checkbox" id="g_img" ${S.keepImg ? 'checked' : ''}><span>স্ক্যান করা খাতার ছবি রেখে দিন</span></div>
       <button class="big" id="g_save">সেভ করুন</button></div>
       <div class="card"><h3>ব্যাকআপ</h3><p class="mut">সব ডাটা শুধু এই ফোন/কম্পিউটারে থাকে। নিয়মিত ব্যাকআপ ফাইল নামিয়ে রাখুন, অন্য ডিভাইসে "ফেরত আনুন" দিয়ে খোলা যাবে।</p>
-      <div class="row"><button id="g_exp">ব্যাকআপ ফাইল নামান</button><button class="btn2" id="g_imp">ব্যাকআপ থেকে ফেরত আনুন</button></div></div>
+      <div class="row"><button id="g_exp">ব্যাকআপ ফাইল নামান</button><button class="btn2" id="g_imp">ব্যাকআপ থেকে ফেরত আনুন</button></div>
+      <details style="margin-top:10px"><summary class="mut">এই ফোন/কম্পিউটার থেকে সব ডেটা মুছুন</summary><p class="mut">প্রতিষ্ঠানের তথ্য, ছাত্র, পরীক্ষা, রেজাল্ট, সেটিংস সব মুছে অ্যাপ একদম নতুনের মতো হয়ে যাবে। ডিভাইসটা অন্য প্রতিষ্ঠানকে দেওয়ার আগে ব্যবহার করুন। আগে ব্যাকআপ নামিয়ে রাখুন।</p><button class="btnr" id="g_wipe">সব ডেটা মুছে নতুন করে শুরু করুন</button></details></div>
       <p class="mut" style="text-align:center">ফোনে অ্যাপের মতো রাখতে: ব্রাউজারের মেনু থেকে "Add to Home screen"।</p>
       <details class="card"><summary class="mut">বিশেষ ফিচার</summary>${S.pro ? '<p>প্রশ্নের সেট ও AI চালু আছে।</p><button class="btn2" id="g_lock">লুকিয়ে ফেলুন</button>'
         : '<label>কোড</label><input id="g_code" autocomplete="off"><button class="btn2" id="g_unlock" style="margin-top:6px">চালু করুন</button>'}</details>`;
@@ -979,6 +980,8 @@
     if ($('g_lock')) $('g_lock').onclick = async () => { S.pro = false; await DB.setKV('settings', S); toast('বিশেষ ফিচার লুকানো হয়েছে'); go(); };
     if ($('g_ksave')) $('g_ksave').onclick = async () => { const k = $('g_key').value.trim(); if (k && !/^sk-ant-/.test(k)) return toast('key সাধারণত sk-ant- দিয়ে শুরু হয়', 4000); S.aiKey = k; await DB.setKV('settings', S); toast('সেভ হয়েছে'); go(); };
     if ($('g_kdel')) $('g_kdel').onclick = async () => { S.aiKey = ''; await DB.setKV('settings', S); toast('key মুছে ফেলা হয়েছে'); go(); };
+    $('g_wipe').onclick = async () => { if (!confirm('এই ডিভাইসের সব ডেটা চিরতরে মুছে যাবে। নিশ্চিত?')) return; if (prompt('নিশ্চিত হলে "মুছুন" লিখুন') !== 'মুছুন') return toast('মোছা হয়নি');
+      await DB.importAll({ app: 'omr-app' }); S = Object.assign({}, DEF); location.hash = '#/register'; location.reload(); };
     $('g_exp').onclick = async () => { const d = await DB.exportAll(); download(new Blob([JSON.stringify(d)], { type: 'application/json' }), `omr-backup-${new Date().toISOString().slice(0, 10)}.json`); };
     $('g_imp').onclick = () => { const i = $('anyfile'); i.accept = '.json,application/json'; i.onchange = async () => { const f = i.files[0]; i.value = ''; if (!f) return;
       try { const d = JSON.parse(await f.text()); if (!confirm('এখনকার সব ডাটা মুছে ব্যাকআপের ডাটা বসবে। নিশ্চিত?')) return; await DB.importAll(d); S = Object.assign({}, DEF, await DB.getKV('settings', {})); toast('ফেরত আনা হয়েছে'); location.hash = '#/'; }
