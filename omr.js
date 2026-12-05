@@ -188,6 +188,7 @@
     // coverage = share of sample points inside the bubble that are clearly darker than the paper around it.
     const COV = [];
     for (let yy = -4; yy <= 4; yy++) for (let xx = -4; xx <= 4; xx++) if (xx * xx + yy * yy <= 16) COV.push([xx / 4, yy / 4]);
+    const RAW = new Map();   // plain ink coverage of each bubble, before the strict full-bubble rules
     function fillOf(p, r, off, spill) {
       const cx = p[2] + off[0], cy = p[3] + off[1];
       let o = 0;
@@ -204,7 +205,7 @@
       const iv = []; for (const [ux, uy] of COV) if (ux * ux + uy * uy <= 0.5) { const q = H(cx + ux * r * 0.72, cy + uy * r * 0.72); iv.push(sR(q[0], q[1])); }
       iv.sort((a, b) => a - b); const ink = iv[Math.floor(iv.length * 0.1)];
       const sol = t => iv.filter(v => v < ink + t * (o - ink)).length / iv.length;
-      const cov = dark / COV.length;
+      const cov = dark / COV.length; RAW.set(p, cov);
       // ink running outside the bubble (a stroke or spikes): a dark ray that crosses two rings just outside the circle
       if (spill) {
         const ring = rr => { const v = RING64.map(([ux, uy]) => { const q = H(cx + ux * rr, cy + uy * rr); return sR(q[0], q[1]); });
@@ -264,22 +265,26 @@
       const ps = tpl.a.filter(p => p[0] === q), s2 = ps.map(p => st(fills.get(p)));
       const full = ps.filter((p, i) => s2[i] === 2).map(p => p[1]), np = s2.filter(x => x === 1).length;
       const out = ps.some((p, i) => s2[i] && spill.get(p) > 0);
+      // two or more bubbles clearly inked (full, or at least half covered) = double answer, even if neither is perfectly filled
+      const heavy = ps.filter(p => fills.get(p) >= (opts.dbl || 0.5)).length;
       let a;
-      if (full.length > 1) a = -2;                  // more than one answer: invalid
+      if (full.length > 1 || (heavy > 1 && full.length + np > 1)) a = -2;   // more than one answer: invalid
       else if (out) { a = -4; outside.push(q); }    // ink spilled outside the bubble: invalid
       else if (np) { a = -3; partial.push(q); }     // half filled / unclear: invalid
       else a = full.length ? full[0] : -1;          // -1 blank
       answers.push(a);
     }
-    // each digit column must have exactly one fully filled bubble
+    // roll / set / page digits: about 80% filled is enough; each column must have exactly one such bubble
+    const DFULL = opts.dfull || 0.8;
     function digits(list) {
       const cols = [...new Set(list.map(p => p[0]))].sort();
       return cols.map(c => {
-        const ps = list.filter(p => p[0] === c), s2 = ps.map(p => st(fills.get(p)));
-        const full = ps.filter((p, i) => s2[i] === 2);
+        const ps = list.filter(p => p[0] === c), v = ps.map(p => Math.max(fills.get(p), RAW.get(p) || 0));
+        const full = ps.filter((p, i) => v[i] >= DFULL);
         if (full.length > 1) return 'multi';
-        if (s2.some(x => x === 1)) return 'partial';
-        return full.length ? full[0][1] : 'empty';
+        if (full.length === 1) return ps.some((p, i) => v[i] < DFULL && v[i] >= 0.5) ? 'multi' : full[0][1];
+        if (v.some(x => x >= PART)) return 'partial';
+        return 'empty';
       });
     }
     const T = FULL;

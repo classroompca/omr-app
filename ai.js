@@ -7,7 +7,7 @@
   const SDK_URL = 'https://esm.sh/@anthropic-ai/sdk@1.17.0';
   const JSZIP_URL = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
   let sdkP, zipP;
-  const loadSDK = () => sdkP || (sdkP = import(SDK_URL).then(m => m.default || m.Anthropic).catch(e => { sdkP = null; throw new Error('AI লাইব্রেরি নামানো গেল না, ইন্টারনেট দেখো'); }));
+  const loadSDK = () => sdkP || (sdkP = import(SDK_URL).then(m => m.default || m.Anthropic).catch(e => { sdkP = null; throw new Error('AI লাইব্রেরি নামানো গেল না, ইন্টারনেট দেখুন'); }));
   const loadZip = () => zipP || (zipP = window.JSZip ? Promise.resolve(window.JSZip) : new Promise((res, rej) => {
     const s = document.createElement('script'); s.src = JSZIP_URL; s.onload = () => res(window.JSZip); s.onerror = () => { zipP = null; rej(new Error('PPTX পড়ার লাইব্রেরি নামানো গেল না')); }; document.head.appendChild(s);
   }));
@@ -75,15 +75,15 @@ Set total_questions to the number of questions in the material (or the number th
 
   // runs the model over the material in parts of up to `per` questions until the whole set is done
   async function run({ key, files, text, links, instruction, variants, onStatus, from }) {
-    if (!key) throw new Error('সেটিংসে Claude API key দাও');
+    if (!key) throw new Error('সেটিংসে Claude API key দিন');
     onStatus && onStatus('ফাইল পড়া হচ্ছে…');
     const blocks = [];
     for (const f of files || []) blocks.push(...await fileBlocks(f));
     if (text && text.trim()) blocks.push({ type: 'text', text: `শিক্ষকের লেখা প্রশ্ন/লেখা:\n${text}` });
     const urls = (links || '').split(/\s+/).filter(u => /^https?:\/\//.test(u));
-    if (urls.length) blocks.push({ type: 'text', text: `এই লিংকগুলোর লেখা পড়ো (web_fetch দিয়ে):\n${urls.join('\n')}` });
+    if (urls.length) blocks.push({ type: 'text', text: `এই লিংকগুলোর লেখা পড়ুন (web_fetch দিয়ে):\n${urls.join('\n')}` });
     if (!blocks.length) throw new Error('কোনো ফাইল, লেখা বা লিংক দেওয়া হয়নি');
-    const size = JSON.stringify(blocks).length; if (size > 30e6) throw new Error('ফাইলগুলো মিলিয়ে ৩০ MB এর বেশি। কয়েক ভাগে দাও।');
+    const size = JSON.stringify(blocks).length; if (size > 30e6) throw new Error('ফাইলগুলো মিলিয়ে ৩০ MB এর বেশি। কয়েক ভাগে দিন।');
     blocks[blocks.length - 1].cache_control = { type: 'ephemeral' }; // the material is resent for each part: cache it
     onStatus && onStatus('AI লাইব্রেরি আনা হচ্ছে…');
     const Anthropic = await loadSDK();
@@ -91,7 +91,7 @@ Set total_questions to the number of questions in the material (or the number th
     const per = 25, out = [], notes = [];
     let start = from || 1, total = null;
     for (let guard = 0; guard < 40; guard++) {
-      const ask = `শিক্ষকের নির্দেশনা: ${instruction || '(নেই)'}\nধারণামূলক প্রশ্নে রূপ চাই: ${variants || 6}টি।\nএইবার শুধু প্রশ্ন ${start} থেকে ${start + per - 1} পর্যন্ত (যতগুলো আছে) ছাঁচ দাও।`;
+      const ask = `শিক্ষকের নির্দেশনা: ${instruction || '(নেই)'}\nধারণামূলক প্রশ্নে রূপ চাই: ${variants || 6}টি।\nএইবার শুধু প্রশ্ন ${start} থেকে ${start + per - 1} পর্যন্ত (যতগুলো আছে) ছাঁচ দিন।`;
       onStatus && onStatus(`AI প্রশ্ন ${start}${total ? ' / ' + total : ''} থেকে ছাঁচ বানাচ্ছে… (এক ভাগে ১-৩ মিনিট লাগতে পারে)`);
       const req = { model: MODEL, max_tokens: 64000, system: SYSTEM, output_config: { effort: 'high', format: { type: 'json_schema', schema: SCHEMA } },
         messages: [{ role: 'user', content: blocks.concat({ type: 'text', text: ask }) }],
@@ -100,10 +100,10 @@ Set total_questions to the number of questions in the material (or the number th
       let msg;
       try { msg = await client.beta.messages.stream(req).finalMessage(); }
       catch (e) { throw new Error(apiError(e)); }
-      if (msg.stop_reason === 'refusal') throw new Error('AI এই লেখা নিয়ে কাজ করতে রাজি হয়নি। অন্য ফাইল দিয়ে চেষ্টা করো।');
+      if (msg.stop_reason === 'refusal') throw new Error('AI এই লেখা নিয়ে কাজ করতে রাজি হয়নি। অন্য ফাইল দিয়ে চেষ্টা করুন।');
       const txt = msg.content.filter(b => b.type === 'text').map(b => b.text).join('');
       let data;
-      try { data = JSON.parse(txt); } catch (e) { throw new Error(msg.stop_reason === 'max_tokens' ? 'AI এর উত্তর অনেক বড় হয়ে কেটে গেছে। রূপের সংখ্যা কমিয়ে আবার চেষ্টা করো।' : 'AI এর উত্তর পড়া গেল না, আবার চেষ্টা করো।'); }
+      try { data = JSON.parse(txt); } catch (e) { throw new Error(msg.stop_reason === 'max_tokens' ? 'AI এর উত্তর অনেক বড় হয়ে কেটে গেছে। রূপের সংখ্যা কমিয়ে আবার চেষ্টা করুন।' : 'AI এর উত্তর পড়া গেল না, আবার চেষ্টা করুন।'); }
       const got = (data.templates || []).filter(t => t.n >= start);
       out.push(...got); if (data.notes) notes.push(data.notes);
       total = data.total_questions || total || 0;
@@ -123,11 +123,11 @@ Set total_questions to the number of questions in the material (or the number th
   }
   function apiError(e) {
     const st = e && e.status;
-    if (st === 401) return 'API key ঠিক নেই। সেটিংসে আবার দাও।';
-    if (st === 402 || /credit|billing/i.test(e.message || '')) return 'API অ্যাকাউন্টে টাকা (credit) নেই। Claude Console এ Billing থেকে যোগ করো।';
-    if (st === 429) return 'অনেক বেশি অনুরোধ, এক মিনিট পরে আবার চেষ্টা করো।';
-    if (st === 413) return 'ফাইল অনেক বড়, কয়েক ভাগে দাও।';
-    if (st >= 500) return 'AI সার্ভারে সমস্যা, একটু পরে আবার চেষ্টা করো।';
+    if (st === 401) return 'API key ঠিক নেই। সেটিংসে আবার দিন।';
+    if (st === 402 || /credit|billing/i.test(e.message || '')) return 'API অ্যাকাউন্টে টাকা (credit) নেই। Claude Console এ Billing থেকে যোগ করুন।';
+    if (st === 429) return 'অনেক বেশি অনুরোধ, এক মিনিট পরে আবার চেষ্টা করুন।';
+    if (st === 413) return 'ফাইল অনেক বড়, কয়েক ভাগে দিন।';
+    if (st >= 500) return 'AI সার্ভারে সমস্যা, একটু পরে আবার চেষ্টা করুন।';
     return 'AI তে সমস্যা: ' + ((e && e.message) || e);
   }
   window.QAI = { run, MODEL };

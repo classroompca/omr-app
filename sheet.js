@@ -19,7 +19,7 @@
     color: 'pink', title: 'আমার কোচিং', subtitle: '', address: '', logo: '',
     fields: ['name', 'batch', 'date', 'sign'], extra: '',
     rollLabel: 'রোল নম্বর', setLabel: 'সেট', codeLabel: 'বিষয় কোড',
-    instructions: 'শুধু কালো বা নীল বলপেন ব্যবহার করো।\nবৃত্ত সম্পূর্ণ ভরাট করো, দাগ যেন বাইরে না যায়।\nপ্রতি প্রশ্নে একটি মাত্র বৃত্ত ভরাট করো।\nরোল নম্বর লিখে নিচের ঘরে ভরাট করো।\nখাতা ভাঁজ করবে না, কোণের কালো ঘরে দাগ দেবে না।',
+    instructions: 'শুধু কালো বা নীল বলপেন ব্যবহার করুন।\nবৃত্ত সম্পূর্ণ ভরাট করুন, দাগ যেন বাইরে না যায়।\nপ্রতি প্রশ্নে একটি মাত্র বৃত্ত ভরাট করুন।\nরোল নম্বর লিখে নিচের ঘরে ভরাট করুন।\nখাতা ভাঁজ করবেন না, কোণের কালো ঘরে দাগ দেবেন না।',
     footer: ''
   };
 
@@ -58,7 +58,7 @@
     let cols = Math.min(maxCols, Math.max(1, Math.ceil(nQ / 25)));
     while (cols < maxCols && Math.ceil(nQ / cols) * minPitch > bottom - top) cols++;
     const rows = Math.ceil(nQ / cols);
-    if (rows * minPitch > bottom - top) throw new Error('এত প্রশ্ন এক পাতায় আঁটবে না। প্রশ্ন বা অপশন কমাও।');
+    if (rows * minPitch > bottom - top) throw new Error('এত প্রশ্ন এক পাতায় আঁটবে না। প্রশ্ন বা অপশন কমান।');
     const pitch = Math.min(8.4, (bottom - top) / rows);
     const gap = cols > 1 ? Math.min(16, (right - left - cols * colW) / (cols - 1)) : 0;
     const used = cols * colW + (cols - 1) * gap, x0 = left + (right - left - used) / 2;
