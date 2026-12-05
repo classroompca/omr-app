@@ -323,7 +323,9 @@
       ${P > 1 ? `<div class="tabs" id="p_tabs">${Array.from({ length: P }, (_, p) => `<a href="javascript:" data-p="${p}" class="${p ? '' : 'on'}">পাতা ${bn(p + 1)}</a>`).join('')}</div>` : ''}
       <div class="sheetprev" id="p_prev">${SHEET.svg(tpl, D, { exam: line, fill, page: 0 })}</div>`;
     el.querySelectorAll('[data-p]').forEach(a => a.onclick = () => { el.querySelectorAll('[data-p]').forEach(x => x.classList.toggle('on', x === a)); $('p_prev').innerHTML = SHEET.svg(tpl, D, { exam: line, fill, page: +a.dataset.p }); });
-    $('p_blank').onclick = () => { const gen = $('p_gen').checked; printPages(pagesOf(gen ? {} : fill, '', gen), gen ? `OMR_${tpl.nQ}Q_Blank` : omrName(exam), twoUpOn('p_two')); };
+    $('p_blank').onclick = () => { const gen = $('p_gen').checked, two = twoUpOn('p_two'), pg = pagesOf(gen ? {} : fill, '', gen);
+      // two per page: a one-page sheet is printed twice so both halves are filled
+      printPages(two && P === 1 ? pg.concat(pg) : pg, gen ? `OMR_${tpl.nQ}Q_Blank` : omrName(exam), two); };
     $('p_roll').onclick = () => printPages([].concat(...students.map(s => {
       const r = normRoll(s.roll).padStart(exam.rollDigits, '0');
       if (r.length > exam.rollDigits) return [];
@@ -417,23 +419,24 @@
 
   // two OMR sheets on one A4: each sheet shrunk to A5 (same shape, 70.7%) and turned sideways, with a cut line in the middle
   function twoUp(pages) {
+    // A4 landscape: two A4-shaped sheets shrunk to A5 (70.7%) side by side, with a dashed cut line in the middle
     const inner = s => s.replace('width="210mm" height="297mm"', 'width="210" height="297"');
-    const half = (s, y) => `<g transform="translate(0,${y}) rotate(-90) scale(${(148.5 / 210).toFixed(5)})">${inner(s)}</g>`;
+    const half = (s, x) => `<g transform="translate(${x},0) scale(${(210 / 297).toFixed(5)})">${inner(s)}</g>`;
     const out = []; let buf = [];
     const flush = () => { if (!buf.length) return;
-      out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm" viewBox="0 0 210 297"><rect width="210" height="297" fill="#fff"/>${half(buf[0], 148.5)}${buf[1] ? half(buf[1], 297) : ''}<line x1="0" y1="148.5" x2="210" y2="148.5" stroke="#999" stroke-width="0.2" stroke-dasharray="2 2"/></svg>`); buf = []; };
+      out.push(`<svg data-land="1" xmlns="http://www.w3.org/2000/svg" width="297mm" height="210mm" viewBox="0 0 297 210"><rect width="297" height="210" fill="#fff"/>${half(buf[0], 0)}${buf[1] ? half(buf[1], 148.5) : ''}<line x1="148.5" y1="0" x2="148.5" y2="210" stroke="#999" stroke-width="0.2" stroke-dasharray="2 2"/></svg>`); buf = []; };
     pages.forEach(s => { if (!s.startsWith('<svg')) { flush(); out.push(s); return; } buf.push(s); if (buf.length === 2) flush(); });
     flush(); return out;
   }
   window.__twoUp = twoUp;
-  const twoUpBox = id => `<div class="chk"><input type="checkbox" id="${id}" ${S.twoUp ? 'checked' : ''}><span>এক পাতায় ২টি OMR শিট (A4 কেটে দুই ভাগ, প্রতিটি A5 মাপের)</span></div>`;
+  const twoUpBox = id => `<div class="chk"><input type="checkbox" id="${id}" ${S.twoUp ? 'checked' : ''}><span>এক পাতায় ২টি OMR শিট (A4 আড়াআড়ি/landscape, মাঝখান থেকে কেটে দুটো A5 শিট)</span></div>`;
   const twoUpOn = id => { const on = !!($(id) && $(id).checked); if (on !== !!S.twoUp) { S.twoUp = on; DB.setKV('settings', S); } return on; };
   function printPages(svgs, name, two) {
     if (two) svgs = twoUp(svgs);
     const w = window.open('', '_blank'); if (!w) return toast('পপ-আপ বন্ধ আছে, ব্রাউজারে অনুমতি দিন');
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(name || 'OMR_Sheet')}</title><link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;700&display=swap" rel="stylesheet">
-      <style>@page{size:A4;margin:0}body{margin:0}.pg{width:210mm;height:297mm;page-break-after:always;overflow:hidden}.pg:last-child{page-break-after:auto}svg{display:block}${PAPER_CSS}</style></head>
-      <body>${svgs.map(s => s.startsWith('<svg') ? `<div class="pg">${s}</div>` : s).join('')}<script>document.fonts.ready.then(()=>setTimeout(()=>print(),400))<\/script></body></html>`);
+      <style>@page{size:A4 ${svgs.every(s => s.startsWith('<svg data-land')) ? 'landscape' : ''};margin:0}@page land{size:A4 landscape;margin:0}body{margin:0}.pg{width:210mm;height:297mm;page-break-after:always;overflow:hidden}.pg.land{page:land;width:297mm;height:210mm}.pg:last-child{page-break-after:auto}svg{display:block}${PAPER_CSS}</style></head>
+      <body>${svgs.map(s => s.startsWith('<svg') ? `<div class="pg${s.startsWith('<svg data-land') ? ' land' : ''}">${s}</div>` : s).join('')}<script>document.fonts.ready.then(()=>setTimeout(()=>print(),400))<\/script></body></html>`);
     w.document.close();
   }
 
