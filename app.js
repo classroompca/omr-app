@@ -62,6 +62,8 @@
   // file name for saved sheets: OMR_<exam code or name>
   const omrName = exam => 'OMR_' + String(exam.examCode || exam.name || 'Sheet').trim().replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').replace(/_+/g, '_');
   // question sets (templates written by teachers or made by AI), kept in kv 'qsets'
+  // question generation and AI are only for the owner's institution: unlocked on a device with its code
+  const PRO_HASH = '03310b248a2ae7338d0ea340908791b19066e89a1e37cace1208cf334e97c436';
   const getQsets = () => DB.getKV('qsets', []);
   const putQsets = list => DB.setKV('qsets', list);
   async function setSpecs(exam) { if (!exam.qset) return null; const q = (await getQsets()).find(x => x.id === exam.qset); return q && q.specs.length ? JSON.parse(JSON.stringify(q.specs)) : null; }
@@ -129,7 +131,7 @@
       </div>
       <div class="row"><div><label>${esc(design().codeLabel || 'কোড')} এর ঘর (০ = নেই)</label><select id="f_cd">${[0, 1, 2, 3, 4].map(n => `<option ${n === (ex.codeDigits || 0) ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div><label>এই পরীক্ষার ${esc(design().codeLabel || 'কোড')} (মিলিয়ে দেখা হবে)</label><input id="f_code" inputmode="numeric" value="${esc(ex.code || '')}" placeholder="যেমন: 17"></div></div>
-      <div class="chk"><input type="checkbox" id="f_ps" ${ex.perStudent ? 'checked' : ''}><span><b>প্রতি ছাত্রের আলাদা প্রশ্নপত্র</b>: অ্যাপ প্রতি ছাত্রের জন্য একই ধরনের কিন্তু আলাদা সংখ্যার প্রশ্ন বানাবে, উত্তরপত্রও নিজে রাখবে (৪টি অপশন, সেট লাগবে না)</span></div>
+      <div class="chk" style="${S.pro || ex.perStudent ? '' : 'display:none'}"><input type="checkbox" id="f_ps" ${ex.perStudent ? 'checked' : ''}><span><b>প্রতি ছাত্রের আলাদা প্রশ্নপত্র</b>: অ্যাপ প্রতি ছাত্রের জন্য একই ধরনের কিন্তু আলাদা সংখ্যার প্রশ্ন বানাবে, উত্তরপত্রও নিজে রাখবে (৪টি অপশন, সেট লাগবে না)</span></div>
       <div id="f_qsw"><label>প্রশ্নের ছাঁচ কোথা থেকে</label><select id="f_qset"></select><p class="mut" id="f_qsn"></p></div>
       <p class="mut" id="f_pages"></p>
       <p class="mut">উত্তরপত্র (সঠিক উত্তর) এখন না দিলেও চলবে। পরীক্ষার পরে "উত্তরপত্র" ট্যাবে দিলে আগে স্ক্যান করা সব খাতার নম্বর নিজে থেকে হিসাব হবে।</p>
@@ -514,7 +516,8 @@
         Object.assign(r, grade(exam, r.answers, r.set, r.roll), { name: st ? st.name : (prev && prev.name) || '', studentId: st ? st.id : '' });
         await DB.put('results', r); doneRoll.set(normRoll(r.roll), Object.assign({}, r));
         const left = P > 1 ? Array.from({ length: P }, (_, i) => i).filter(i => !r.pagesDone.includes(i)) : [];
-        card.innerHTML = `<div class="row"><div class="grow"><b>রোল ${esc(r.roll)}</b> ${esc(r.name)} ${exam.sets.length ? '· সেট ' + esc(exam.sets[r.set]) : ''}${P > 1 ? ` · পাতা ${bn(page + 1)}` : ''}${left.length ? ` <span class="mut">(বাকি পাতা ${left.map(i => bn(i + 1)).join(', ')})</span>` : ''}</div><span class="pill ok">${r.nKey ? num(r.score) + ' নম্বর · ' : ''}সেভ হয়েছে</span></div>`;
+        card.innerHTML = `<div class="row"><div class="grow"><b>রোল ${esc(r.roll)}</b> ${esc(r.name)} ${exam.sets.length ? '· সেট ' + esc(exam.sets[r.set]) : ''}${P > 1 ? ` · পাতা ${bn(page + 1)}` : ''}${left.length ? ` <span class="mut">(বাকি পাতা ${left.map(i => bn(i + 1)).join(', ')})</span>` : ''}</div><span class="pill ok">${r.nKey ? num(r.score) + ' নম্বর · ' : ''}সেভ হয়েছে</span>${r.nKey && left.length === 0 ? '<button class="btn2 sm_go">📩 SMS</button>' : ''}</div><div class="sm_here"></div>`;
+        const sg = card.querySelector('.sm_go'); if (sg) sg.onclick = async () => { const fresh = await DB.get('results', r.id); smsBox(exam, fresh, card.querySelector('.sm_here')); };
         if (manual) toast('সেভ হয়েছে');
       };
       const nProb = view();
@@ -551,7 +554,7 @@
     const qa = Array.from({ length: exam.nQ }, (_, i) => { let c = 0, n = 0; rs.forEach(r => { const k = keyOf(exam, r.set, r.roll)[i]; if (k == null) return; n++; if (r.answers[i] === k) c++; }); return n ? c / n : null; });
     el.innerHTML = `${noKey ? `<div class="probs noprint">উত্তরপত্র অসম্পূর্ণ, তাই নম্বর পুরো হিসাব হয়নি। <a href="#/exam/${exam.id}/key">উত্তরপত্র দাও</a>, সব খাতার নম্বর নিজে থেকে হিসাব হবে।</div>` : ''}
       <div class="card"><div class="mut">${esc(examLine(exam))}</div><div class="stat"><div><b>${bn(rs.length)}</b>খাতা</div><div><b>${num(Math.max(...sc))}</b>সর্বোচ্চ</div><div><b>${num(avg)}</b>গড়</div><div><b>${num(Math.min(...sc))}</b>সর্বনিম্ন</div><div><b>${num(rs[0].full)}</b>পূর্ণমান</div></div>
-      <div class="row noprint" style="margin-top:10px"><button id="r_csv">Excel (CSV) ডাউনলোড</button><button class="btn2" id="r_print">মেধাতালিকা প্রিন্ট</button></div></div>
+      <div class="row noprint" style="margin-top:10px"><button id="r_csv">Excel (CSV) ডাউনলোড</button><button class="btn2" id="r_print">মেধাতালিকা প্রিন্ট</button><a class="btn btnok" href="#/exam/${exam.id}/sms">📩 সবাইকে রেজাল্ট SMS (${bn(rs.filter(r => r.smsAt).length)}/${bn(rs.length)})</a></div></div>
       <div class="card"><h3>মেধাতালিকা</h3><div class="scroll"><table><tr><th>মেধা</th><th>রোল</th><th>নাম</th>${exam.sets.length ? '<th>সেট</th>' : ''}<th class="n">সঠিক</th><th class="n">ভুল</th><th class="n">খালি</th><th class="n">নম্বর</th></tr>
       ${rs.map(r => `<tr data-id="${r.id}" style="cursor:pointer"><td>${bn(r.rank)}</td><td>${esc(r.roll)}</td><td>${esc(r.name)}${pagesLeft(r).length ? ` <span class="pill">পাতা ${pagesLeft(r).map(i => bn(i + 1)).join(', ')} বাকি</span>` : ''}</td>${exam.sets.length ? `<td>${esc(exam.sets[r.set] || '')}</td>` : ''}<td class="n">${bn(r.correct)}</td><td class="n">${bn(r.wrong)}</td><td class="n">${bn(r.blank)}</td><td class="n"><b>${num(r.score)}</b></td></tr>`).join('')}</table></div></div>
       ${absent.length ? `<div class="card"><h3>অনুপস্থিত / খাতা স্ক্যান হয়নি (${bn(absent.length)})</h3><div class="mut">${absent.map(s => esc(s.roll + ' ' + s.name)).join(', ')}</div></div>` : ''}
@@ -582,7 +585,8 @@
         <div class="mut">সঠিক ${bn(r.correct)} · ভুল ${bn(r.wrong)} · খালি ${bn(r.blank)} · ${esc(exam.name)}</div>${r.edited ? '<div class="mut">হাতে সংশোধন করা হয়েছে</div>' : ''}</div>
         <div class="card" id="edbox"></div>
         ${Object.entries(r.imgs || (r.img ? { 0: r.img } : {})).map(([p, im]) => `<div class="card">${Object.keys(r.imgs || {}).length > 1 ? `<b>পাতা ${bn(+p + 1)}</b>` : ''}<img class="scanimg" src="${im}"></div>`).join('')}
-        <div class="row"><button class="btnok" id="sv">পরিবর্তন সেভ করো</button><button class="btnr" id="dl">এই খাতা মুছে ফেলো</button></div>`;
+        <div class="row"><button class="btnok" id="sv">পরিবর্তন সেভ করো</button><button class="btn2" id="sm">📩 SMS</button><button class="btnr" id="dl">এই খাতা মুছে ফেলো</button></div><div id="smbox"></div>`;
+      $('sm').onclick = () => smsBox(exam, r, $('smbox'));
       answerEditor(exam, r, $('edbox'), render);
       $('edbox').querySelector('#edok').remove();
       $('sv').onclick = async () => { await DB.put('results', r); toast('সেভ হয়েছে'); location.hash = `#/exam/${exam.id}/results`; };
@@ -591,6 +595,77 @@
     const orig = answerEditor;
     render();
     void orig;
+  });
+
+  // ---------- result SMS: message from a template, checked numbers, sent from the phone's own SMS app or WhatsApp ----------
+  const SMS_DEF = '{name} ({roll}): {exam} এ {score}/{full}, মেধা {rank}/{total}। -{inst}';
+  const SMS_VARS = [['name', 'নাম'], ['roll', 'রোল'], ['exam', 'পরীক্ষার নাম'], ['code', 'পরীক্ষার কোড'], ['subject', 'বিষয়'], ['date', 'তারিখ'], ['score', 'প্রাপ্ত নম্বর'], ['full', 'পূর্ণমান'], ['percent', 'শতকরা'],
+    ['correct', 'সঠিক'], ['wrong', 'ভুল'], ['blank', 'খালি'], ['rank', 'মেধাক্রম'], ['total', 'মোট পরীক্ষার্থী'], ['highest', 'সর্বোচ্চ নম্বর'], ['avg', 'গড়'], ['inst', 'প্রতিষ্ঠান']];
+  // ranks of every result of an exam, same rule as the merit list
+  async function examStats(exam) {
+    const rs = (await DB.by('results', 'exam', exam.id)).sort((a, b) => b.score - a.score);
+    const rank = {}; let k = 0, last = null; rs.forEach((r, i) => { if (r.score !== last) { k = i + 1; last = r.score; } rank[r.id] = k; });
+    const sc = rs.map(r => r.score);
+    return { rank, total: rs.length, highest: sc.length ? Math.max(...sc) : 0, avg: sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : 0 };
+  }
+  function smsText(tpl, exam, r, st) {
+    const v = { name: r.name || '', roll: r.roll, exam: exam.name, code: exam.examCode || '', subject: exam.subject || '', date: exam.date ? bn(exam.date.split('-').reverse().join('/')) : '',
+      score: num(r.score), full: num(r.full), percent: r.full ? num(r.score / r.full * 100) + '%' : '', correct: bn(r.correct), wrong: bn(r.wrong), blank: bn(r.blank),
+      rank: bn(st.rank[r.id] || ''), total: bn(st.total), highest: num(st.highest), avg: num(st.avg), inst: (S.inst || {}).name || '' };
+    return String(tpl || SMS_DEF).replace(/\{(\w+)\}/g, (m, k) => k in v ? v[k] : m).replace(/\s+/g, ' ').trim();
+  }
+  // how many SMS a message costs: Bengali (Unicode) 70 / 67 per part, English 160 / 153
+  function smsParts(t) { const uni = /[^\x00-\x7F]/.test(t), n = [...t].length, one = uni ? 70 : 160, per = uni ? 67 : 153; return { n, parts: n <= one ? 1 : Math.ceil(n / per), uni }; }
+  const smsWho = () => Object.assign({ phone: true, father: true, mother: false }, S.smsWho || {});
+  const WHO = [['phone', 'ছাত্র'], ['father', 'বাবা'], ['mother', 'মা']];
+  async function studentOf(exam, r) { if (r.studentId) { const s = await DB.get('students', r.studentId); if (s) return s; } return (await examStudents(exam)).find(s => normRoll(s.roll) === normRoll(r.roll)) || null; }
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const smsHref = (nums, body) => isIOS ? `sms:${nums.join(',')}&body=${encodeURIComponent(body)}` : `sms:${nums.join(',')}?body=${encodeURIComponent(body)}`;
+  const waHref = (n, body) => `https://wa.me/${n.replace(/^0/, '880')}?text=${encodeURIComponent(body)}`;
+  // the send box: message (editable for this student), the numbers it goes to (add / remove), and send buttons
+  async function smsBox(exam, r, box, stats, onSent) {
+    const st = await studentOf(exam, r), who = smsWho();
+    stats = stats || await examStats(exam);
+    let msg = smsText(S.smsTpl, exam, r, stats);
+    let nums = r.smsTo && r.smsTo.length ? r.smsTo.slice() : [...new Set(WHO.filter(([k]) => who[k] && st && st[k]).map(([k]) => phoneOf(st[k])).filter(Boolean))];
+    const label = n => { const w = st ? WHO.filter(([k]) => st[k] && phoneOf(st[k]) === n).map(x => x[1]) : []; return w.length ? w.join('/') : 'অন্য'; };
+    const draw = () => {
+      const p = smsParts(msg);
+      box.innerHTML = `<div class="card" style="background:#f6f9ff"><b>SMS · রোল ${esc(r.roll)} ${esc(r.name || '')}</b>${r.smsAt ? ` <span class="pill ok">পাঠানো হয়েছে ${new Date(r.smsAt).toLocaleDateString('bn-BD')}</span>` : ''}
+        <textarea class="sm_t" rows="3">${esc(msg)}</textarea><div class="mut">${bn(p.n)} অক্ষর · ${bn(p.parts)}টি SMS${p.uni ? ' (বাংলা: ৭০ অক্ষরে ১টি)' : ''}</div>
+        <label>যে নম্বরে যাবে</label><div class="sm_n">${nums.length ? nums.map((n, i) => `<span class="pill" style="margin:2px">${esc(n)} <small>${label(n)}</small> <a href="#" data-x="${i}">✕</a></span>`).join('') : '<span class="mut">কোনো নম্বর নেই</span>'}</div>
+        <div style="display:flex;gap:6px;margin-top:6px"><input class="sm_add" inputmode="tel" placeholder="নম্বর যোগ করো 01XXXXXXXXX" style="flex:1"><button class="btn2 sm_plus">যোগ</button></div>
+        <div class="row" style="margin-top:8px">${nums.map(n => `<a class="btn" href="${smsHref([n], msg)}" data-sent="1">SMS ${esc(n.slice(-4))}</a><a class="btn btn2" href="${waHref(n, msg)}" target="_blank" rel="noopener" data-sent="1">WhatsApp ${esc(n.slice(-4))}</a>`).join('')}
+        ${nums.length > 1 && !isIOS ? `<a class="btn btnok" href="${smsHref(nums, msg)}" data-sent="1">সব নম্বরে একসাথে SMS</a>` : ''}</div>
+        <p class="mut">বোতাম চাপলে ফোনের SMS অ্যাপ/WhatsApp এ মেসেজ লেখা অবস্থায় খুলবে, সেখান থেকে পাঠাও। খরচ তোমার সিমের প্যাকেজ অনুযায়ী।</p></div>`;
+      box.querySelector('.sm_t').onchange = e => { msg = e.target.value.trim(); draw(); };
+      box.querySelectorAll('[data-x]').forEach(a => a.onclick = ev => { ev.preventDefault(); nums.splice(+a.dataset.x, 1); r.smsTo = nums.slice(); DB.put('results', r); draw(); });
+      const add = () => { const n = phoneOf(box.querySelector('.sm_add').value); if (!/^01\d{9}$/.test(n)) return toast('নম্বর ঠিক নেই (01 দিয়ে ১১ অঙ্ক)');
+        if (!nums.includes(n)) nums.push(n); r.smsTo = nums.slice(); DB.put('results', r); draw(); };
+      box.querySelector('.sm_plus').onclick = add; box.querySelector('.sm_add').onkeydown = e => { if (e.key === 'Enter') add(); };
+      box.querySelectorAll('[data-sent]').forEach(a => a.addEventListener('click', async () => { r.smsAt = Date.now(); r.smsTo = nums.slice(); r.smsMsg = msg; await DB.put('results', r); onSent && onSent(r); setTimeout(draw, 500); }));
+    };
+    draw();
+  }
+  // send to the whole exam, one student after another
+  route(/^\/exam\/([^/]+)\/sms$/, async id => {
+    const exam = await DB.get('exams', id); if (!exam) { location.hash = '#/'; return; }
+    head('রেজাল্ট SMS', `#/exam/${id}/results`);
+    const stats = await examStats(exam), rs = (await DB.by('results', 'exam', id)).sort((a, b) => (stats.rank[a.id] - stats.rank[b.id]) || ((+a.roll || 0) - (+b.roll || 0)));
+    let onlyLeft = true;
+    const draw = () => {
+      const list = rs.filter(r => !onlyLeft || !r.smsAt), sent = rs.filter(r => r.smsAt).length;
+      main.innerHTML = `<div class="card"><div class="mut">${esc(examLine(exam))}</div><b>${bn(sent)} / ${bn(rs.length)} জনকে পাঠানো হয়েছে</b>
+        <div class="chk"><input type="checkbox" id="m_left" ${onlyLeft ? 'checked' : ''}><span>শুধু যাদের পাঠানো হয়নি</span></div>
+        <p class="mut">মেসেজের লেখা বদলাতে: <a href="#/settings">সেটিংস → রেজাল্ট SMS</a>। একজনের মেসেজ বা নম্বর এখানেই বদলানো যায়।</p></div>
+        ${list.map(r => `<div class="card" data-r="${r.id}" style="padding:10px"><div style="display:flex;align-items:center;gap:8px"><span class="grow"><b>${bn(stats.rank[r.id])}.</b> রোল ${esc(r.roll)} ${esc(r.name || '')} · ${num(r.score)}</span>${r.smsAt ? '<span class="pill ok">পাঠানো</span>' : ''}<button class="btn2" data-open="${r.id}">খোলো</button></div><div class="sm_box"></div></div>`).join('') || '<div class="card empty">সবাইকে পাঠানো হয়ে গেছে</div>'}`;
+      $('m_left').onchange = () => { onlyLeft = $('m_left').checked; draw(); };
+      const open = id2 => { const c = main.querySelector(`[data-r="${id2}"]`); if (!c) return; main.querySelectorAll('.sm_box').forEach(b => b.innerHTML = '');
+        smsBox(exam, rs.find(x => x.id === id2), c.querySelector('.sm_box'), stats, () => {}); c.scrollIntoView({ block: 'start' }); };
+      main.querySelectorAll('[data-open]').forEach(b => b.onclick = () => open(b.dataset.open));
+      if (list.length) open(list[0].id);
+    };
+    draw();
   });
 
   // ---------- batches & students ----------
@@ -776,10 +851,16 @@
     head('সেটিংস');
     main.innerHTML = `<a class="card" href="#/register" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:28px">🏫</span><div class="grow"><b>${esc((S.inst || {}).name || 'প্রতিষ্ঠানের তথ্য')}</b><div class="mut">প্রতিষ্ঠানের তথ্য, শ্রেণি আর বিষয়: ${esc(Object.keys(instClasses()).map(clsName).join(', ') || 'কিছু বাছা হয়নি')}</div></div><span>›</span></a>
       <a class="card" href="#/design" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:28px">🎨</span><div class="grow"><b>OMR শিট ডিজাইন</b><div class="mut">কোচিংয়ের নাম, লোগো, রং, কোন ঘর থাকবে, নির্দেশনা</div></div><span>›</span></a>
-      <a class="card" href="#/qsets" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:28px">📚</span><div class="grow"><b>প্রশ্নের সেট</b><div class="mut">প্রতি ছাত্রের আলাদা প্রশ্নপত্রের জন্য প্রশ্ন: নিজে লিখে বা ফাইল থেকে AI দিয়ে</div></div><span>›</span></a>
+      ${S.pro ? `<a class="card" href="#/qsets" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:28px">📚</span><div class="grow"><b>প্রশ্নের সেট</b><div class="mut">প্রতি ছাত্রের আলাদা প্রশ্নপত্রের জন্য প্রশ্ন: নিজে লিখে বা ফাইল থেকে AI দিয়ে</div></div><span>›</span></a>
       <div class="card"><h3>AI (Claude)</h3><p class="mut">ছবি/PDF/PPTX থেকে প্রশ্নের ছাঁচ বানাতে লাগে। <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a> এ অ্যাকাউন্ট খুলে Billing এ টাকা যোগ করে API key বানাও, তারপর এখানে বসাও। key শুধু এই ডিভাইসে থাকে, ফাইলগুলো এখান থেকে সরাসরি Claude এর কাছে যায়। প্রতি ব্যবহারে খরচ API অ্যাকাউন্ট থেকে কাটে। শেয়ার করা কম্পিউটারে key রেখো না।</p>
       <label>API key</label><input id="g_key" type="password" autocomplete="off" value="${esc(S.aiKey || '')}" placeholder="sk-ant-...">
-      <div class="row"><button class="btn2" id="g_ksave">key সেভ করো</button>${S.aiKey ? '<button class="btnr" id="g_kdel">key মুছো</button>' : ''}</div></div>
+      <div class="row"><button class="btn2" id="g_ksave">key সেভ করো</button>${S.aiKey ? '<button class="btnr" id="g_kdel">key মুছো</button>' : ''}</div></div>` : ''}
+      <div class="card"><h3>রেজাল্ট SMS</h3><p class="mut">স্ক্যানের পর বা রেজাল্ট পাতা থেকে এই লেখায় মেসেজ যাবে। { } এর ভেতরের শব্দগুলো প্রতি ছাত্রের তথ্যে বদলে যাবে।</p>
+      <textarea id="g_sms" rows="4">${esc(S.smsTpl || SMS_DEF)}</textarea>
+      <div class="mut" style="margin:4px 0">${SMS_VARS.map(([k, t]) => `<a href="#" data-v="${k}" title="${t}">{${k}}</a> ${t}`).join(' · ')}</div>
+      <div class="mut" id="g_smsp"></div>
+      <label>যাদের নম্বরে যাবে (নিজে থেকে)</label>${WHO.map(([k, t]) => `<div class="chk"><input type="checkbox" data-who="${k}" ${smsWho()[k] ? 'checked' : ''}><span>${t}ের মোবাইল</span></div>`).join('')}
+      <div class="row"><button class="btn2" id="g_smssave">SMS সেটিংস সেভ</button><button class="btn2" id="g_smsdef">আগের লেখায় ফেরত</button></div></div>
       <div class="card"><h3>নতুন পরীক্ষার ডিফল্ট</h3>
       <div class="row"><div><label>প্রশ্ন সংখ্যা</label><input id="g_nQ" type="number" value="${S.nQ}"></div><div><label>অপশন</label><input id="g_nOpt" type="number" min="2" max="6" value="${S.nOpt}"></div><div><label>রোলের ঘর</label><input id="g_roll" type="number" min="1" max="10" value="${S.rollDigits}"></div><div><label>কোডের ঘর</label><input id="g_cd" type="number" min="0" max="4" value="${S.codeDigits || 0}"></div></div>
       <div class="row"><div><label>সেট সংখ্যা (০ = নেই)</label><input id="g_sets" type="number" min="0" max="6" value="${S.nSets}"></div><div><label>সঠিকে নম্বর</label><input id="g_mark" type="number" step="0.01" value="${S.mark}"></div><div><label>ভুলে কাটা</label><input id="g_neg" type="number" step="0.01" value="${S.neg}"></div></div>
@@ -790,14 +871,27 @@
       <button class="big" id="g_save">সেভ করো</button></div>
       <div class="card"><h3>ব্যাকআপ</h3><p class="mut">সব ডাটা শুধু এই ফোন/কম্পিউটারে থাকে। নিয়মিত ব্যাকআপ ফাইল নামিয়ে রাখো, অন্য ডিভাইসে "ফেরত আনো" দিয়ে খোলা যাবে।</p>
       <div class="row"><button id="g_exp">ব্যাকআপ ফাইল নামাও</button><button class="btn2" id="g_imp">ব্যাকআপ থেকে ফেরত আনো</button></div></div>
-      <p class="mut" style="text-align:center">ফোনে অ্যাপের মতো রাখতে: ব্রাউজারের মেনু থেকে "Add to Home screen"।</p>`;
+      <p class="mut" style="text-align:center">ফোনে অ্যাপের মতো রাখতে: ব্রাউজারের মেনু থেকে "Add to Home screen"।</p>
+      <details class="card"><summary class="mut">বিশেষ ফিচার</summary>${S.pro ? '<p>প্রশ্নের সেট ও AI চালু আছে।</p><button class="btn2" id="g_lock">লুকিয়ে ফেলো</button>'
+        : '<label>কোড</label><input id="g_code" autocomplete="off"><button class="btn2" id="g_unlock" style="margin-top:6px">চালু করো</button>'}</details>`;
     $('g_save').onclick = async () => {
       Object.assign(S, { codeDigits: Math.min(4, Math.max(0, +$('g_cd').value || 0)), nQ: +$('g_nQ').value || 30, nOpt: Math.min(6, Math.max(2, +$('g_nOpt').value || 4)), rollDigits: Math.min(10, Math.max(1, +$('g_roll').value || 6)),
         nSets: Math.min(6, Math.max(0, +$('g_sets').value || 0)), mark: +$('g_mark').value || 1, neg: Math.abs(+$('g_neg').value || 0), lang: $('g_lang').value,
         invalidWrong: $('g_inv').checked, keepImg: $('g_img').checked });
       await DB.setKV('settings', S); toast('সেভ হয়েছে');
     };
-    $('g_ksave').onclick = async () => { const k = $('g_key').value.trim(); if (k && !/^sk-ant-/.test(k)) return toast('key সাধারণত sk-ant- দিয়ে শুরু হয়', 4000); S.aiKey = k; await DB.setKV('settings', S); toast('সেভ হয়েছে'); go(); };
+    const smsPrev = () => { const t = smsText($('g_sms').value, { name: 'একক ও পরিমাপ', examCode: 'P1', subject: 'পদার্থবিজ্ঞান', date: '2026-12-05' },
+        { id: 'x', name: 'রহিম', roll: '101', score: 27.5, full: 30, correct: 28, wrong: 2, blank: 0 }, { rank: { x: 3 }, total: 52, highest: 30, avg: 21.4 }), p = smsParts(t);
+      $('g_smsp').innerHTML = `নমুনা: ${esc(t)}<br><b>${bn(p.n)} অক্ষর · ${bn(p.parts)}টি SMS</b>${p.uni ? ' (বাংলা লেখায় ৭০ অক্ষরে ১টি SMS; ছোট রাখলে খরচ কম)' : ''}`; };
+    $('g_sms').addEventListener('input', smsPrev); smsPrev();
+    main.querySelectorAll('[data-v]').forEach(a => a.onclick = ev => { ev.preventDefault(); const ta = $('g_sms'), at = ta.selectionStart || ta.value.length; ta.value = ta.value.slice(0, at) + `{${a.dataset.v}}` + ta.value.slice(at); smsPrev(); });
+    $('g_smssave').onclick = async () => { S.smsTpl = $('g_sms').value.trim() || SMS_DEF; S.smsWho = {}; main.querySelectorAll('[data-who]').forEach(c => S.smsWho[c.dataset.who] = c.checked); await DB.setKV('settings', S); toast('সেভ হয়েছে'); };
+    $('g_smsdef').onclick = () => { $('g_sms').value = SMS_DEF; smsPrev(); };
+    const sec = $('g_code'); if (sec) $('g_unlock').onclick = async () => {
+      const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sec.value.trim().toUpperCase())))].map(b => b.toString(16).padStart(2, '0')).join('');
+      if (h !== PRO_HASH) return toast('কোড মেলেনি', 3000); S.pro = true; await DB.setKV('settings', S); toast('বিশেষ ফিচার চালু হয়েছে'); go(); };
+    if ($('g_lock')) $('g_lock').onclick = async () => { S.pro = false; await DB.setKV('settings', S); toast('বিশেষ ফিচার লুকানো হয়েছে'); go(); };
+    if ($('g_ksave')) $('g_ksave').onclick = async () => { const k = $('g_key').value.trim(); if (k && !/^sk-ant-/.test(k)) return toast('key সাধারণত sk-ant- দিয়ে শুরু হয়', 4000); S.aiKey = k; await DB.setKV('settings', S); toast('সেভ হয়েছে'); go(); };
     if ($('g_kdel')) $('g_kdel').onclick = async () => { S.aiKey = ''; await DB.setKV('settings', S); toast('key মুছে ফেলা হয়েছে'); go(); };
     $('g_exp').onclick = async () => { const d = await DB.exportAll(); download(new Blob([JSON.stringify(d)], { type: 'application/json' }), `omr-backup-${new Date().toISOString().slice(0, 10)}.json`); };
     $('g_imp').onclick = () => { const i = $('anyfile'); i.accept = '.json,application/json'; i.onchange = async () => { const f = i.files[0]; i.value = ''; if (!f) return;
@@ -809,6 +903,7 @@
   const KIND = { mcq: 'ধারণামূলক', numeric: 'সংখ্যার অঙ্ক' };
   const strip = h => String(h || '').replace(/<[^>]+>/g, '');
   route(/^\/qsets$/, async () => {
+    if (!S.pro) { location.hash = '#/settings'; return; }
     head('প্রশ্নের সেট', '#/settings');
     const list = await getQsets(), IC = instClasses();
     main.innerHTML = `<div class="card"><p class="mut">শিক্ষক একটা প্রশ্নসেট দেবেন (লিখে, পেস্ট করে, অথবা ছবি/PDF/PPTX/Word/লিংক থেকে AI দিয়ে)। প্রতিটি প্রশ্ন একটা "ছাঁচ" হয়ে যায়: প্রতি ছাত্রের প্রশ্নপত্রে ওই নম্বরে একই ধরনের প্রশ্ন আসে, কিন্তু সংখ্যা বা রূপ আলাদা। পরীক্ষা বানানোর সময় "প্রতি ছাত্রের আলাদা প্রশ্নপত্র" দিয়ে এই সেট বেছে নাও।</p></div>
@@ -823,6 +918,7 @@
   });
   const aiFiles = []; // files picked for AI; kept while the page is open
   route(/^\/qset\/([^/]+)$/, async id => {
+    if (!S.pro) { location.hash = '#/settings'; return; }
     const all = await getQsets(), q = all.find(x => x.id === id); if (!q) { location.hash = '#/qsets'; return; }
     head(q.name, '#/qsets');
     const save = async () => { const l = await getQsets(), i = l.findIndex(x => x.id === id); if (i < 0) l.push(q); else l[i] = q; await putQsets(l); };
@@ -915,6 +1011,7 @@
 
   // one template: form for teachers (or for checking what the AI made)
   route(/^\/qset\/([^/]+)\/t\/([^/]+)$/, async (id, ti) => {
+    if (!S.pro) { location.hash = '#/settings'; return; }
     const all = await getQsets(), q = all.find(x => x.id === id); if (!q) { location.hash = '#/qsets'; return; }
     const isNew = ti.startsWith('new-'), idx = isNew ? q.specs.length : +ti;
     const sp = JSON.parse(JSON.stringify(isNew ? (ti === 'new-numeric' ? { kind: 'numeric', topic: '', stem: '', vars: [], answer: '', wrong: [], unit: { ok: '', traps: [] }, decimals: 2, cond: '' }
