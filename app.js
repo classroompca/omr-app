@@ -103,7 +103,7 @@
 
   // ---------- exams list ----------
   route(/^\/$/, async () => {
-    head(design().title || 'OMR চেকার');
+    head(design().title || 'OMR Checker');
     const [exams, results, batches] = await Promise.all([DB.all('exams'), DB.all('results'), DB.all('batches')]);
     const cnt = {}; results.forEach(r => cnt[r.examId] = (cnt[r.examId] || 0) + 1);
     const bname = id => (batches.find(b => b.id === id) || {}).name || 'সব ব্যাচ';
