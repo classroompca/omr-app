@@ -440,10 +440,38 @@
   }
 
   // ---------- scanning ----------
-  function pickImages(multi, cb) {
+  function pickImages(multi, cb, useInput) {
+    if (!multi && !useInput && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) return liveCamera(cb);
     const inp = multi ? $('gal') : $('cam');
     inp.onchange = () => { const f = [...inp.files]; inp.value = ''; if (f.length) cb(f); };
     inp.click();
+  }
+  // the app's own camera view: always asks for the back camera (the file picker's "capture" is ignored by some phones and opens the front one)
+  async function liveCamera(cb) {
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:50;background:#000;display:flex;flex-direction:column';
+    ov.innerHTML = `<div style="flex:1;position:relative;overflow:hidden"><video playsinline autoplay muted style="width:100%;height:100%;object-fit:contain"></video>
+      <div style="position:absolute;left:50%;top:50%;width:min(80vw,56vh);aspect-ratio:210/297;transform:translate(-50%,-50%);border:2px dashed rgba(255,255,255,.7);border-radius:6px;pointer-events:none"></div>
+      <div class="cm_msg" style="position:absolute;top:10px;left:0;right:0;text-align:center;color:#fff;font-size:14px;text-shadow:0 1px 3px #000">শিটের চার কোণের কালো ঘর ফ্রেমের ভেতরে রেখে ছবি তুলুন</div></div>
+      <div style="display:flex;gap:10px;justify-content:center;align-items:center;padding:14px;background:#111">
+      <button class="btn2 cm_x" style="flex:0 0 auto">✕ বন্ধ</button><button class="cm_go" style="flex:0 0 auto;width:74px;height:74px;border-radius:50%;font-size:28px;padding:0">📸</button><button class="btn2 cm_sw" style="flex:0 0 auto">🔄 ক্যামেরা</button></div>
+      <div style="text-align:center;padding:0 0 10px;background:#111"><a href="#" class="cm_sys" style="color:#9cf;font-size:13px">ফোনের ক্যামেরা অ্যাপ দিয়ে তুলুন</a></div>`;
+    document.body.appendChild(ov);
+    const v = ov.querySelector('video'); let stream = null, facing = 'environment';
+    const stop = () => { if (stream) stream.getTracks().forEach(x => x.stop()); stream = null; };
+    const close = () => { stop(); ov.remove(); };
+    const start = async () => { stop();
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 3840 }, height: { ideal: 2160 } } }); v.srcObject = stream; await v.play().catch(() => {}); }
+      catch (e) { close(); toast('অ্যাপের ক্যামেরা খোলা যায়নি, ফোনের ক্যামেরা খুলছে', 3000); pickImages(false, cb, true); } };
+    ov.querySelector('.cm_x').onclick = close;
+    ov.querySelector('.cm_sw').onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; start(); };
+    ov.querySelector('.cm_sys').onclick = ev => { ev.preventDefault(); close(); pickImages(false, cb, true); };
+    ov.querySelector('.cm_go').onclick = () => {
+      if (!v.videoWidth) return toast('ক্যামেরা এখনো চালু হয়নি');
+      const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+      c.toBlob(b => { close(); if (b) cb([new File([b], 'camera.jpg', { type: 'image/jpeg' })]); }, 'image/jpeg', 0.92);
+    };
+    start();
   }
   function loadImg(file) {
     return new Promise((res, rej) => { const u = URL.createObjectURL(file), i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('ছবি খোলা যায়নি')); i.src = u; });
@@ -488,10 +516,13 @@
       let page = P > 1 ? res.page : 0, seg = res.answers.slice();
       const off = () => (page || 0) * tpl.perPage, segLen = () => Math.max(0, Math.min(tpl.perPage, exam.nQ - off()));
       const r = { id: DB.uid(), examId: exam.id, roll: dg.rollStr || '', set: exam.sets.length ? res.set : 0, answers: [], at: Date.now() };
-      const issues = [], warns = [];
+      const issues = [], warns = [], warns0 = [];
       dg.roll.forEach((d, i) => { if (typeof d !== 'number') issues.push(`রোলের ${bn(i + 1)} নম্বর ঘরে ${WHY[d]}`); });
       const cl = design().codeLabel || 'কোড';
-      dg.code.forEach((d, i) => { if (typeof d !== 'number') issues.push(`${cl}-এর ${bn(i + 1)} নম্বর ঘরে ${WHY[d]}`); });
+      // a code that is printed pre-filled is already known: if the photo doesn't show it clearly, use the exam's own code instead of stopping
+      const codeBad = dg.code.some(d => typeof d !== 'number');
+      if (codeBad && exam.code) warns0.push(`${cl} পরিষ্কার পড়া যায়নি, এই পরীক্ষার ${cl} ${exam.code} ধরা হলো`);
+      else dg.code.forEach((d, i) => { if (typeof d !== 'number') issues.push(`${cl}-এর ${bn(i + 1)} নম্বর ঘরে ${WHY[d]}`); });
       if (exam.code && dg.codeStr && dg.codeStr !== exam.code) issues.push(`এই খাতায় ${cl} ${dg.codeStr}, কিন্তু এই পরীক্ষার ${cl} ${exam.code}। অন্য পরীক্ষার খাতা কিনা দেখুন।`);
       if (exam.sets.length && res.set == null) issues.push(`সেট কোড: ${WHY[res.setDigit] || 'পড়া যায়নি'}`);
       else if (exam.sets.length && res.set >= exam.sets.length) { issues.push(`শিটে ${SHEET.LABELS[exam.lang || 'bn'][res.set]} সেট ভরাট, কিন্তু এই পরীক্ষায় সেট ${exam.sets.join(', ')}। সেট বেছে দিন।`); r.set = null; }
@@ -519,7 +550,7 @@
       const view = () => {
         const st = byRoll.get(normRoll(r.roll)), prev = doneRoll.get(normRoll(r.roll));
         const g = grade(exam, r.answers, r.set, r.roll);
-        const probs = issues.slice(), notes = [];
+        const probs = issues.slice(), notes = warns0.slice();
         if (r.roll && !st && students.length && !exam.perStudent) probs.push(`রোল ${r.roll} ছাত্রের তালিকায় নেই`);
         if (exam.perStudent && r.roll && !(exam.pkeys || {})[normRoll(r.roll)]) probs.push(`রোল ${r.roll} এর জন্য কোনো প্রশ্নপত্র বানানো হয়নি, তাই উত্তরপত্রও নেই।`);
         if (prev && prev.id !== r.id) {
@@ -700,6 +731,19 @@
   const smsHref = (nums, body) => isIOS ? `sms:${nums.join(',')}&body=${encodeURIComponent(body)}` : `sms:${nums.join(',')}?body=${encodeURIComponent(body)}`;
   const waHref = (n, body) => `https://wa.me/${n.replace(/^0/, '880')}?text=${encodeURIComponent(body)}`;
   const defaultNums = (st, who) => [...new Set(WHO.filter(([k]) => who[k] && st && st[k]).map(([k]) => phoneOf(st[k])).filter(Boolean))];
+  // SMS company (BulkSMSBD): the key and sender ID stay on this device only (kept out of backups)
+  const BS = 'https://bulksmsbd.net/api/';
+  const BS_ERR = { 1001: 'নম্বর ভুল', 1002: 'Sender ID ভুল', 1003: 'সব তথ্য দেওয়া হয়নি', 1005: 'সার্ভারে সমস্যা', 1006: 'Balance validity নেই', 1007: 'Balance শেষ, রিচার্জ করুন', 1011: 'API key ঠিক নেই', 1012: 'মাস্কিং SMS বাংলায় যায় না', 1013: 'Sender ID এর gateway নেই', 1014: 'Sender ID এর মেয়াদ নেই', 1015: 'Sender ID এর gateway নেই', 1016: 'IP whitelist এ নেই', 1017: 'IP whitelist এ নেই', 1018: 'অ্যাকাউন্ট বন্ধ', 1019: 'অ্যাকাউন্ট বন্ধ', 1020: 'অ্যাকাউন্ট পাওয়া যায়নি', 1021: 'অ্যাকাউন্ট পাওয়া যায়নি', 1031: 'অ্যাকাউন্ট যাচাই হয়নি', 1032: 'IP whitelist এ নেই' };
+  const bsOn = () => !!(S.bsKey && S.bsSender);
+  const bsErr = j => (j && (BS_ERR[j.response_code] || j.error_message)) || 'পাঠানো যায়নি';
+  async function bsSend(nums, msg) {
+    const q = new URLSearchParams({ api_key: S.bsKey, type: 'text', senderid: S.bsSender, number: nums.map(n => '88' + n).join(','), message: msg });
+    const res = await fetch(BS + 'smsapi?' + q, { cache: 'no-store' }); let j = null; try { j = JSON.parse(await res.text()); } catch (e) {}
+    if (!j || +j.response_code !== 202) throw new Error(bsErr(j)); return j;
+  }
+  async function bsBalance(key) { const res = await fetch(BS + 'getBalanceApi?' + new URLSearchParams({ api_key: key || S.bsKey }), { cache: 'no-store' }); const j = JSON.parse(await res.text());
+    if (j.balance == null) throw new Error(bsErr(j)); return (Math.round(j.balance * 100) / 100).toFixed(2); }
+  const markSent = async (r, nums, msg, how) => { r.smsAt = Date.now(); r.smsTo = nums.slice(); r.smsMsg = msg; if (how) r.smsVia = how; await DB.put('results', r); };
   // the send box: message (editable for this student), the numbers it goes to (add / remove), and send buttons
   async function smsBox(exam, r, box, stats, onSent, bulk) {
     const st = await studentOf(exam, r), who = smsWho();
@@ -713,6 +757,7 @@
         <textarea class="sm_t" rows="6">${esc(msg)}</textarea><div class="mut">${bn(p.n)} অক্ষর · ${bn(p.parts)}টি SMS${p.uni ? ' (বাংলা: ৭০ অক্ষরে ১টি)' : ''}</div>
         <label>যে নম্বরে যাবে</label><div class="sm_n">${nums.length ? nums.map((n, i) => `<span class="pill" style="margin:2px">${esc(n)} <small>${label(n)}</small> <a href="#" data-x="${i}">✕</a></span>`).join('') : '<span class="mut">কোনো নম্বর নেই</span>'}</div>
         <div style="display:flex;gap:6px;margin-top:6px"><input class="sm_add" inputmode="tel" placeholder="নম্বর যোগ করুন 01XXXXXXXXX" style="flex:1"><button class="btn2 sm_plus">যোগ</button></div>
+        ${bsOn() && nums.length ? `<div class="row" style="margin-top:8px"><button class="btnok sm_bs">📨 সরাসরি পাঠান (${bn(nums.length)}টি নম্বরে, SMS কোম্পানি দিয়ে)</button></div>` : ''}
         <div class="row" style="margin-top:8px">${nums.map(n => `<a class="btn" href="${smsHref([n], msg)}" data-sent="1">SMS ${esc(n.slice(-4))}</a><a class="btn btn2" href="${waHref(n, msg)}" target="_blank" rel="noopener" data-sent="1">WhatsApp ${esc(n.slice(-4))}</a>`).join('')}
         ${nums.length > 1 && !isIOS ? `<a class="btn btnok" href="${smsHref(nums, msg)}" data-sent="1">সব নম্বরে একসাথে SMS</a>` : ''}</div>
         <p class="mut">বোতাম চাপলে ফোনের SMS অ্যাপ/WhatsApp এ মেসেজ লেখা অবস্থায় খুলবে, সেখান থেকে পাঠান। খরচ আপনার সিমের প্যাকেজ অনুযায়ী।</p></div>`;
@@ -721,6 +766,9 @@
       const add = () => { const n = phoneOf(box.querySelector('.sm_add').value); if (!/^01\d{9}$/.test(n)) return toast('নম্বর ঠিক নেই (01 দিয়ে ১১ অঙ্ক)');
         if (!nums.includes(n)) nums.push(n); r.smsTo = nums.slice(); DB.put('results', r); draw(); };
       box.querySelector('.sm_plus').onclick = add; box.querySelector('.sm_add').onkeydown = e => { if (e.key === 'Enter') add(); };
+      const bb = box.querySelector('.sm_bs'); if (bb) bb.onclick = async () => { bb.disabled = true; bb.textContent = 'পাঠানো হচ্ছে…';
+        try { await bsSend(nums, msg); await markSent(r, nums, msg, 'bulksmsbd'); toast('পাঠানো হয়েছে'); onSent && onSent(r); draw(); }
+        catch (e) { toast(e.message, 5000); bb.disabled = false; bb.textContent = 'আবার চেষ্টা করুন'; } };
       box.querySelectorAll('[data-sent]').forEach(a => a.addEventListener('click', async () => { r.smsAt = Date.now(); r.smsTo = nums.slice(); r.smsMsg = msg; await DB.put('results', r); onSent && onSent(r); setTimeout(draw, 500); }));
     };
     draw();
@@ -739,8 +787,10 @@
         <label>SMS-এ পরীক্ষার শিরোনাম (#exam_title)</label><div style="display:flex;gap:6px"><input id="m_title" value="${esc(exam.smsTitle || '')}" placeholder="${esc(exam.name)}" style="flex:1"><button class="btn2" id="m_tsave">সেভ</button></div>
         ${sample ? `<label>নমুনা (প্রথম জনের)</label><pre style="white-space:pre-wrap;background:#f6f9ff;border-radius:8px;padding:8px;margin:0;font:inherit">${esc(sample)}</pre>` : ''}
         <p class="mut">এই পাতার মেসেজে মেধাক্রম আর সর্বোচ্চ নম্বর থাকে। লেখা বদলাতে: <a href="#/settings">সেটিংস → রেজাল্ট SMS</a>।</p>
-        <div class="row"><button class="btnok" id="m_csv">সবার মেসেজ একসাথে (Excel/CSV)</button></div>
-        <p class="mut">ফাইলে প্রতি লাইনে নম্বর আর সেই ছাত্রের মেসেজ থাকে। SMS কোম্পানির প্যানেলে "Dynamic / Excel SMS" এ আপলোড করলে সবার কাছে একসাথে চলে যাবে। SMS কোম্পানির অ্যাকাউন্ট খুললে অ্যাপ থেকেই সরাসরি এক চাপে পাঠানোর ব্যবস্থা করা হবে। ফোন থেকে পাঠাতে চাইলে নিচে একজন একজন করে পাঠান; পাঠানোর পর পরের জনেরটা নিজে থেকে খুলবে।</p>
+        ${bsOn() ? `<div class="row"><button class="big btnok" id="m_bs">📨 এক চাপে সবাইকে পাঠান (${bn(rs.filter(r => !r.smsAt).length)} জন বাকি)</button></div><div id="m_bsmsg" class="mut"></div>`
+          : '<p class="probs">এক চাপে সবাইকে পাঠাতে <a href="#/settings">সেটিংস → SMS কোম্পানি</a> এ BulkSMSBD এর API key আর Sender ID বসান।</p>'}
+        <div class="row"><button class="btn2" id="m_csv">সবার মেসেজ একসাথে (Excel/CSV)</button></div>
+        <p class="mut">ফাইলে প্রতি লাইনে নম্বর আর সেই ছাত্রের মেসেজ থাকে, SMS কোম্পানির প্যানেলে "Dynamic / Excel SMS" এ আপলোড করা যায়। ফোন থেকে পাঠাতে চাইলে নিচে একজন একজন করে পাঠান; পাঠানোর পর পরের জনেরটা নিজে থেকে খুলবে।</p>
         <div class="chk"><input type="checkbox" id="m_left" ${onlyLeft ? 'checked' : ''}><span>শুধু যাদের পাঠানো হয়নি</span></div></div>
         ${list.map(r => `<div class="card" data-r="${r.id}" style="padding:10px"><div style="display:flex;align-items:center;gap:8px"><span class="grow"><b>${bn(stats.rank[r.id])}.</b> রোল ${esc(r.roll)} ${esc(r.name || '')} · ${num(r.score)}</span>${r.smsAt ? '<span class="pill ok">পাঠানো</span>' : ''}<button class="btn2" data-open="${r.id}">খুলুন</button></div><div class="sm_box"></div></div>`).join('') || '<div class="card empty">সবাইকে পাঠানো হয়ে গেছে</div>'}`;
       $('m_left').onchange = () => { onlyLeft = $('m_left').checked; draw(); };
@@ -752,6 +802,21 @@
           if (!nums.length) none++; nums.forEach(x => { rows.push([q('88' + x), q(m), q(r.roll), q(r.name || '')].join(',')); n++; }); }
         download(new Blob(['﻿' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }), omrName(exam) + '_SMS.csv');
         toast(`${bn(n)}টি মেসেজ ফাইলে রাখা হয়েছে${none ? `; ${bn(none)} জনের কোনো নম্বর নেই` : ''}`, 4500);
+      };
+      if ($('m_bs')) $('m_bs').onclick = async () => {
+        const todo = rs.filter(r => !r.smsAt), jobs = [];
+        for (const r of todo) { const st = await studentOf(exam, r), nums = r.smsTo && r.smsTo.length ? r.smsTo : defaultNums(st, who); if (nums.length) jobs.push([r, nums, smsText(smsTpl(true), exam, r, stats)]); }
+        if (!jobs.length) return toast('পাঠানোর মতো কেউ নেই (নম্বর নেই বা সবাইকে পাঠানো হয়ে গেছে)', 4000);
+        const nSms = jobs.reduce((a, [, n, m]) => a + n.length * smsParts(m).parts, 0), noNum = todo.length - jobs.length;
+        if (!confirm(`${jobs.length} জন ছাত্রের ${jobs.reduce((a, j) => a + j[1].length, 0)}টি নম্বরে মোট প্রায় ${nSms}টি SMS যাবে, খরচ SMS কোম্পানির ব্যালেন্স থেকে কাটবে।${noNum ? `\n${noNum} জনের কোনো নম্বর নেই, তাদের বাদ যাবে।` : ''}\nপাঠাবেন?`)) return;
+        const b = $('m_bs'), m = $('m_bsmsg'); b.disabled = true; let ok = 0, bad = [];
+        for (const [r, nums, msg] of jobs) {
+          m.textContent = `পাঠানো হচ্ছে ${bn(ok + bad.length + 1)}/${bn(jobs.length)}: রোল ${r.roll}`;
+          try { await bsSend(nums, msg); await markSent(r, nums, msg, 'bulksmsbd'); ok++; }
+          catch (e) { bad.push(`রোল ${r.roll}: ${e.message}`); if (/Balance|API key|Sender ID|অ্যাকাউন্ট|IP/.test(e.message) && !/নম্বর/.test(e.message)) break; }
+        }
+        toast(`${bn(ok)} জনকে পাঠানো হয়েছে${bad.length ? `, ${bn(bad.length)} জনের যায়নি` : ''}`, 5000);
+        draw(); if (bad.length) $('m_bsmsg').innerHTML = '<div class="probs">' + bad.map(esc).join('<br>') + '</div>';
       };
       const open = id2 => { const c = main.querySelector(`[data-r="${id2}"]`); if (!c) return; main.querySelectorAll('.sm_box').forEach(b => b.innerHTML = '');
         smsBox(exam, rs.find(x => x.id === id2), c.querySelector('.sm_box'), stats, () => {
@@ -962,6 +1027,10 @@
       <label>SMS-এ প্রতিষ্ঠানের নাম (#institute)</label><input id="g_short" value="${esc((S.inst || {}).short || '')}" placeholder="${esc((S.inst || {}).name || 'যেমন: ABC')}">
       <label>যাদের নম্বরে যাবে (নিজে থেকে)</label>${WHO.map(([k]) => `<div class="chk"><input type="checkbox" data-who="${k}" ${smsWho()[k] ? 'checked' : ''}><span>${WHO_OF[k]} মোবাইল</span></div>`).join('')}
       <div class="row"><button class="btn2" id="g_smssave">SMS সেটিংস সেভ করুন</button><button class="btn2" id="g_smsdef">ডিফল্ট লেখায় ফেরত</button></div></div>
+      <div class="card"><h3>SMS কোম্পানি (BulkSMSBD)</h3><p class="mut">এটা দিলে অ্যাপ থেকে এক চাপে সব ছাত্রের রেজাল্ট নিজ নিজ নম্বরে চলে যাবে। <a href="https://bulksmsbd.net/dashboard" target="_blank" rel="noopener">bulksmsbd.net</a> এ ঢুকে API key আর Sender ID দেখে এখানে বসান। এগুলো শুধু এই ডিভাইসে থাকে, ব্যাকআপ ফাইলেও যায় না। খরচ BulkSMSBD এর ব্যালেন্স থেকে কাটে।</p>
+      <label>API key</label><input id="g_bskey" type="password" autocomplete="off" value="${esc(S.bsKey || '')}">
+      <label>Sender ID</label><input id="g_bssid" autocomplete="off" value="${esc(S.bsSender || '')}" placeholder="যেমন 8809XXXXXXXXX">
+      <div class="row"><button class="btn2" id="g_bssave">সেভ করুন</button><button class="btn2" id="g_bsbal">ব্যালেন্স দেখুন</button>${S.bsKey ? '<button class="btnr" id="g_bsdel">মুছুন</button>' : ''}</div><div class="mut" id="g_bsmsg"></div></div>
       <div class="card"><h3>নতুন পরীক্ষার ডিফল্ট</h3>
       <div class="row"><div><label>প্রশ্ন সংখ্যা</label><input id="g_nQ" type="number" value="${S.nQ}"></div><div><label>অপশন</label><input id="g_nOpt" type="number" min="2" max="6" value="${S.nOpt}"></div><div><label>রোলের ঘর</label><input id="g_roll" type="number" min="1" max="10" value="${S.rollDigits}"></div><div><label>কোডের ঘর</label><input id="g_cd" type="number" min="0" max="4" value="${S.codeDigits || 0}"></div></div>
       <div class="row"><div><label>সেট সংখ্যা (০ = নেই)</label><input id="g_sets" type="number" min="0" max="6" value="${S.nSets}"></div><div><label>সঠিকে নম্বর</label><input id="g_mark" type="number" step="0.01" value="${S.mark}"></div><div><label>ভুলে কাটা</label><input id="g_neg" type="number" step="0.01" value="${S.neg}"></div></div>
@@ -995,6 +1064,10 @@
       if (S.inst) S.inst.short = $('g_short').value.trim();
       S.smsWrong = $('g_wrong').checked; S.smsFit = $('g_fit').checked; S.smsWho = {}; main.querySelectorAll('[data-who]').forEach(c => S.smsWho[c.dataset.who] = c.checked); await DB.setKV('settings', S); toast('সেভ হয়েছে'); };
     $('g_smsdef').onclick = () => { $('g_sms1').value = SMS_SCAN; $('g_sms2').value = SMS_ALL; smsPrev(); };
+    $('g_bssave').onclick = async () => { S.bsKey = $('g_bskey').value.trim(); S.bsSender = $('g_bssid').value.trim(); await DB.setKV('settings', S); toast('সেভ হয়েছে'); go(); };
+    $('g_bsbal').onclick = async () => { const k = $('g_bskey').value.trim(); if (!k) return toast('আগে API key দিন'); $('g_bsmsg').textContent = 'দেখা হচ্ছে…';
+      try { $('g_bsmsg').textContent = `ব্যালেন্স: ${await bsBalance(k)} টাকা`; } catch (e) { $('g_bsmsg').textContent = e.message || 'সংযোগ হয়নি'; } };
+    if ($('g_bsdel')) $('g_bsdel').onclick = async () => { S.bsKey = ''; S.bsSender = ''; await DB.setKV('settings', S); toast('মুছে ফেলা হয়েছে'); go(); };
     const sec = $('g_code'); if (sec) $('g_unlock').onclick = async () => {
       const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sec.value.trim().toUpperCase())))].map(b => b.toString(16).padStart(2, '0')).join('');
       if (h !== PRO_HASH) return toast('কোড মেলেনি', 3000); S.pro = true; await DB.setKV('settings', S); toast('বিশেষ ফিচার চালু হয়েছে'); go(); };
