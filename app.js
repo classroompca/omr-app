@@ -31,7 +31,8 @@
   }
   const setName = (exam, i) => exam.sets.length ? exam.sets[i] : '';
   // the printed sheet can have more question rows than the exam uses (pre-printed stock sheets): only 1..nQ are graded
-  const tplOf = exam => SHEET.paged({ nQ: Math.max(exam.nQ, exam.sheetQ || 0), nOpt: exam.nOpt, rollDigits: exam.rollDigits, sets: exam.sets, codeDigits: exam.codeDigits || 0, lang: exam.lang });
+  const tplOf = exam => SHEET.paged({ nQ: Math.max(exam.nQ, exam.sheetQ || 0), nOpt: exam.nOpt, rollDigits: exam.rollDigits,
+    sets: (exam.sheetSets || 0) > exam.sets.length ? SHEET.LABELS[exam.lang || 'bn'].slice(0, exam.sheetSets) : exam.sets, codeDigits: exam.codeDigits || 0, lang: exam.lang });
   // sheet pages that actually hold graded questions (a big stock sheet may have unused later pages)
   const needP = exam => { const t = tplOf(exam); return Math.max(1, Math.ceil(exam.nQ / t.perPage)); };
   // the sheet header (name, address, logo) always comes from the institution's registration
@@ -124,7 +125,7 @@
     const results = isNew ? [] : await DB.by('results', 'exam', ex.id);
     const locked = results.length > 0;
     ex = ex || { name: '', cls: Object.keys(instClasses())[0] || '', subject: '', examCode: '', batchId: '', date: new Date().toISOString().slice(0, 10), nQ: S.nQ, nOpt: S.nOpt, rollDigits: S.rollDigits,
-      sets: S.nSets ? ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ'].slice(0, S.nSets) : [], lang: S.lang, mark: S.mark, neg: S.neg, invalidWrong: S.invalidWrong, codeDigits: S.codeDigits || 0, code: '', keys: {}, sheetQ: S.sheetQ || 0 };
+      sets: S.nSets ? ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ'].slice(0, S.nSets) : [], lang: S.lang, mark: S.mark, neg: S.neg, invalidWrong: S.invalidWrong, codeDigits: S.codeDigits || 0, code: '', keys: {}, sheetQ: S.sheetQ || 0, sheetSets: S.sheetSets || 0 };
     head(isNew ? 'নতুন পরীক্ষা' : 'পরীক্ষা সম্পাদনা', isNew ? '#/' : `#/exam/${ex.id}/scan`);
     main.innerHTML = `<div class="card">
       <div class="row"><div><label>শ্রেণি</label><select id="f_cls"></select></div><div><label>বিষয়</label><select id="f_subject"></select></div></div>
@@ -141,6 +142,8 @@
       <div><label>প্রতি প্রশ্নে অপশন</label><select id="f_nOpt">${[2, 3, 4, 5, 6].map(n => `<option ${n === ex.nOpt ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
       <div class="row"><div><label>রোল নম্বরের ঘর</label><select id="f_roll">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<option ${n === ex.rollDigits ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div><label>সেট (প্রশ্নের সেট কোড)</label><select id="f_sets">${[0, 2, 3, 4, 5, 6].map(n => `<option value="${n}" ${n === ex.sets.length ? 'selected' : ''}>${n ? n + 'টি সেট' : 'সেট নেই'}</option>`).join('')}</select></div></div>
+      <div class="row"><div><label>OMR শিটে সেটের ঘর</label><select id="f_ssets"><option value="0">পরীক্ষার সেটের সমান</option>${[2, 3, 4, 5, 6].map(n => `<option value="${n}" ${n === (ex.sheetSets || 0) ? 'selected' : ''}>${n}টি সেটের ঘর</option>`).join('')}</select></div><div></div></div>
+      <p class="mut" style="margin-top:2px">সব পরীক্ষার জন্য একই শিট ছাপিয়ে রাখতে চাইলে বেশি সেটের ঘর (যেমন ৪টি) রাখুন। পরীক্ষায় সেট না থাকলে সেটের ঘর বাদ দিয়ে পড়া হবে; ২টি সেট থাকলে শুধু প্রথম ২টি গণ্য হবে।</p>
       <div class="row"><div><label>অপশনের অক্ষর</label><select id="f_lang"><option value="bn" ${ex.lang === 'bn' ? 'selected' : ''}>ক খ গ ঘ</option><option value="en" ${ex.lang === 'en' ? 'selected' : ''}>A B C D</option></select></div>
       </div>
       <div class="row"><div><label>${esc(design().codeLabel || 'কোড')} এর ঘর (০ = নেই)</label><select id="f_cd">${[0, 1, 2, 3, 4].map(n => `<option ${n === (ex.codeDigits || 0) ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
@@ -176,7 +179,7 @@
     if (locked || (ex.prolls || []).length) $('f_qset').disabled = true;
     const psSync = () => { $('f_qsw').style.display = $('f_ps').checked ? '' : 'none'; if ($('f_ps').checked) { $('f_nOpt').value = '4'; $('f_sets').value = '0'; $('f_lang').value = 'bn'; } ['f_nOpt', 'f_sets', 'f_lang'].forEach(i => $(i).disabled = locked || $('f_ps').checked); };
     $('f_ps').onchange = psSync; psSync();
-    if (locked) ['f_nQ', 'f_sheetQ', 'f_nOpt', 'f_roll', 'f_sets', 'f_lang', 'f_cd', 'f_ps'].forEach(i => $(i).disabled = true);
+    if (locked) ['f_nQ', 'f_sheetQ', 'f_ssets', 'f_nOpt', 'f_roll', 'f_sets', 'f_lang', 'f_cd', 'f_ps'].forEach(i => $(i).disabled = true);
     $('f_save').onclick = async () => {
       const name = $('f_name').value.trim(); if (!name) return toast('পরীক্ষার নাম লিখুন');
       const nQ = +$('f_nQ').value, nOpt = +$('f_nOpt').value, nSets = +$('f_sets').value, lang = $('f_lang').value;
@@ -184,9 +187,10 @@
       const sq = +toEn($('f_sheetQ').value) || 0;
       if (sq && (sq < nQ || sq > 300)) return toast('শিটের ঘর প্রশ্ন সংখ্যার সমান বা বেশি হবে (সর্বোচ্চ ৩০০)', 4000);
       const sheetQ = locked ? (ex.sheetQ || 0) : (sq > nQ ? sq : 0);
+      const ss = +$('f_ssets').value, sheetSets = locked ? (ex.sheetSets || 0) : (ss > nSets ? ss : 0);
       const L = SHEET.LABELS[lang];
       const e = Object.assign({}, ex, { id: ex.id || DB.uid(), created: ex.created || Date.now(), name, cls: $('f_cls').value, subject: $('f_subject').value, examCode: $('f_ecode').value.trim(), date: $('f_date').value, smsTitle: $('f_smst').value.trim(),
-        batchId: $('f_batch').value, nQ, sheetQ, nOpt, rollDigits: +$('f_roll').value, sets: locked ? ex.sets : L.slice(0, nSets), lang, codeDigits: +$('f_cd').value, code: $('f_code').value.trim(),
+        batchId: $('f_batch').value, nQ, sheetQ, sheetSets, nOpt, rollDigits: +$('f_roll').value, sets: locked ? ex.sets : L.slice(0, nSets), lang, codeDigits: +$('f_cd').value, code: $('f_code').value.trim(),
         mark: +$('f_mark').value || 0, neg: Math.abs(+$('f_neg').value || 0), invalidWrong: $('f_inv').checked, perStudent: locked ? !!ex.perStudent : $('f_ps').checked, qset: $('f_qset').disabled ? (ex.qset || '') : $('f_qset').value });
       if (e.perStudent) { e.qseed = e.qseed || (e.examCode || '') + '|' + e.id; if (!locked && (e.nQ !== ex.nQ || (e.qset || '') !== (ex.qset || ''))) { e.prolls = []; e.pkeys = {}; e.qspecs = null; } }
       if (e.code && (!/^\d+$/.test(e.code) || e.code.length > e.codeDigits)) return toast(`কোড হবে সর্বোচ্চ ${bn(e.codeDigits)} অঙ্কের সংখ্যা`, 4000);
@@ -196,7 +200,7 @@
       const keys = {}; for (let s = 0; s < Math.max(1, e.sets.length); s++) keys[s] = Array.from({ length: nQ }, (_, i) => { const k = ((ex.keys || {})[s] || [])[i]; return k != null && k < nOpt ? k : null; });
       e.keys = keys;
       await DB.put('exams', e);
-      if (isNew && (S.sheetQ || 0) !== sheetQ) { S.sheetQ = sheetQ; await DB.setKV('settings', S); }
+      if (isNew && ((S.sheetQ || 0) !== sheetQ || (S.sheetSets || 0) !== sheetSets)) { S.sheetQ = sheetQ; S.sheetSets = sheetSets; await DB.setKV('settings', S); }
       if (!isNew) await regrade(e);
       toast('সেভ হয়েছে');
       location.hash = isNew ? `#/exam/${e.id}/sheet` : `#/exam/${e.id}/scan`;
@@ -290,7 +294,7 @@
         const tpl = tplOf(exam), img = await loadImg(files[0]), res = OMR.read(img, tpl);
         if (!res.ok) return toast(readErr(res), 4000);
         const off = (res.page || 0) * tpl.perPage;
-        if (exam.sets.length && res.set != null && res.set !== set) { set = res.set; exam.keys[set] = exam.keys[set] || Array(exam.nQ).fill(null); }
+        if (exam.sets.length && res.set != null && res.set < exam.sets.length && res.set !== set) { set = res.set; exam.keys[set] = exam.keys[set] || Array(exam.nQ).fill(null); }
         const K = exam.keys[set];
         res.answers.forEach((a, i) => { if (off + i < exam.nQ) K[off + i] = a >= 0 ? a : null; });
         render(); toast(`শিট থেকে উত্তর বসানো হয়েছে${tpl.pages > 1 ? ` (পাতা ${bn((res.page || 0) + 1)})` : ''}, মিলিয়ে দেখে সেভ করুন`, 4000);
@@ -488,6 +492,7 @@
       dg.code.forEach((d, i) => { if (typeof d !== 'number') issues.push(`${cl}-এর ${bn(i + 1)} নম্বর ঘরে ${WHY[d]}`); });
       if (exam.code && dg.codeStr && dg.codeStr !== exam.code) issues.push(`এই খাতায় ${cl} ${dg.codeStr}, কিন্তু এই পরীক্ষার ${cl} ${exam.code}। অন্য পরীক্ষার খাতা কিনা দেখুন।`);
       if (exam.sets.length && res.set == null) issues.push(`সেট কোড: ${WHY[res.setDigit] || 'পড়া যায়নি'}`);
+      else if (exam.sets.length && res.set >= exam.sets.length) { issues.push(`শিটে ${SHEET.LABELS[exam.lang || 'bn'][res.set]} সেট ভরাট, কিন্তু এই পরীক্ষায় সেট ${exam.sets.join(', ')}। সেট বেছে দিন।`); r.set = null; }
       if (P > 1 && page == null) issues.push(`পাতা নম্বর: ${WHY[res.pageDigit] || 'পড়া যায়নি'}`);
       const setWarns = () => {
         warns.length = 0;
