@@ -16,18 +16,23 @@
   // ---------- grading ----------
   // per-student papers carry their own key, stored by roll when the papers are made
   const keyOf = (exam, set, roll) => exam.perStudent ? ((exam.pkeys || {})[normRoll(roll)] || []) : ((exam.keys || {})[set || 0] || []);
+  // per set: { questionIndex: { m: marks, who: 'all' | 'answered' } } (not for per-student papers)
+  const bonusOf = (exam, set) => exam.perStudent ? {} : ((exam.bonus || {})[set || 0] || {});
   function grade(exam, answers, set, roll) {
     const key = keyOf(exam, set, roll);
-    let c = 0, w = 0, b = 0, inv = 0, nKey = 0;
+    let c = 0, w = 0, b = 0, inv = 0, nKey = 0, bonus = 0, nb = 0;
+    const B = bonusOf(exam, set);
     answers.forEach((a, i) => {
+      // a question marked as wrong-key / invalid: everyone (or everyone who marked something) gets the set marks
+      const x = B[i]; if (x) { nKey++; nb++; if (x.who !== 'answered' || a >= 0 || a < -1) bonus += +x.m || 0; return; }
       const k = key[i]; if (k == null || k < 0) return; nKey++;
       if (a === k) c++;
       else if (a === -1) b++;
       else if (a < -1) { inv++; if (exam.invalidWrong) w++; else b++; }
       else w++;
     });
-    const score = Math.round((c * exam.mark - w * exam.neg) * 100) / 100;
-    return { correct: c, wrong: w, blank: b, invalid: inv, nKey, score, full: Math.round(nKey * exam.mark * 100) / 100 };
+    const score = Math.round((c * exam.mark - w * exam.neg + bonus) * 100) / 100;
+    return { correct: c, wrong: w, blank: b, invalid: inv, nKey, bonus: Math.round(bonus * 100) / 100, nBonus: nb, score, full: Math.round(nKey * exam.mark * 100) / 100 };
   }
   const setName = (exam, i) => exam.sets.length ? exam.sets[i] : '';
   // the printed sheet can have more question rows than the exam uses (pre-printed stock sheets): only 1..nQ are graded
@@ -230,7 +235,7 @@
   function keyMissing(exam) {
     const out = [];
     if (exam.perStudent) return out;
-    for (let s = 0; s < Math.max(1, exam.sets.length); s++) { const k = (exam.keys || {})[s] || []; const n = k.filter(v => v != null && v >= 0).length; if (n < exam.nQ) out.push([s, exam.nQ - n]); }
+    for (let s = 0; s < Math.max(1, exam.sets.length); s++) { const k = (exam.keys || {})[s] || [], B = bonusOf(exam, s); const n = Array.from({ length: exam.nQ }, (_, i) => B[i] || (k[i] != null && k[i] >= 0)).filter(Boolean).length; if (n < exam.nQ) out.push([s, exam.nQ - n]); }
     return out;
   }
   async function keyTab(exam, el) {
@@ -251,13 +256,21 @@
     const keyTabs = () => { const P = tplOf(exam).pages; return P > 1 ? `<div class="tabs">${Array.from({ length: P }, (_, i) => `<a href="javascript:" data-kp="${i}">পাতা ${bn(i + 1)}</a>`).join('')}</div>` : ''; };
     const render = () => {
       const key = exam.keys[set] = exam.keys[set] || Array(exam.nQ).fill(null);
+      const B = bonusOf(exam, set);
       el.innerHTML = `<div class="card">${exam.sets.length ? `<div class="tabs">${exam.sets.map((s, i) => `<a href="javascript:" data-s="${i}" class="${i === set ? 'on' : ''}">সেট ${esc(s)}</a>`).join('')}</div>` : ''}
-        <p class="mut">প্রতিটি প্রশ্নের সঠিক উত্তরে চাপ দিন। আবার চাপলে উঠে যাবে। কোনো প্রশ্ন বাতিল করতে চাইলে খালি রাখুন, সেটার নম্বর গোনা হবে না।</p>
+        <p class="mut">প্রতিটি প্রশ্নের সঠিক উত্তরে চাপ দিন। আবার চাপলে উঠে যাবে। কোনো প্রশ্ন একদম বাদ দিতে চাইলে খালি রাখুন, সেটার নম্বর গোনা হবে না। প্রশ্ন ভুল হলে সবাইকে নম্বর দিতে নিচের "ভুল/বাতিল প্রশ্নে নম্বর" ব্যবহার করুন।</p>
         <div class="keygrid">${key.map((k, i) => `<div class="kq"><b>${bn(i + 1)}</b>${Array.from({ length: exam.nOpt }, (_, o) => `<button class="op ${k === o ? 'on' : ''}" data-q="${i}" data-o="${o}">${optLab(exam, o)}</button>`).join('')}</div>`).join('')}</div>
         <label>দ্রুত লেখা: সব উত্তর পরপর লিখুন (যেমন ${exam.lang === 'en' ? 'ABCDA…' : 'কখগঘক… বা ABCD…'}), খালি রাখতে - দিন। অথবা সলভ শিট থেকে নম্বরসহ কপি করে বসান, যেমন "১ ঘ ২ গ ৩ গ…"</label>
         <textarea id="k_txt">${key.map(k => k == null ? '-' : optLab(exam, k)).join('')}</textarea>
         <div class="row" style="margin-top:8px"><button class="btn2" id="k_apply">লেখা থেকে বসান</button><button class="btn2" id="k_scan">উত্তর দেওয়া শিট স্ক্যান করে বসান</button></div>
         </div><button class="big" id="k_save">উত্তরপত্র সেভ করুন</button>
+        <div class="card"><h3>ভুল/বাতিল প্রশ্নে নম্বর${exam.sets.length ? ` (সেট ${esc(exam.sets[set])})` : ''}</h3><p class="mut">প্রশ্ন বা অপশন ভুল হলে সেই প্রশ্নে ছাত্ররা কী দাগ দিয়েছে তা না দেখে নম্বর দেওয়া হবে। আগে স্ক্যান করা সব খাতার নম্বর নিজে থেকে নতুন করে হিসাব হবে।</p>
+        <div id="k_bl">${Object.keys(B).length ? Object.entries(B).sort((a, b) => a[0] - b[0]).map(([q, x]) => `<div class="item" style="padding:6px 0"><span class="grow"><b>প্রশ্ন ${bn(+q + 1)}</b>: ${num(x.m)} নম্বর${+x.m === +exam.mark ? ' (পূর্ণ)' : ' (আংশিক)'}, ${x.who === 'answered' ? 'যারা দাগ দিয়েছে শুধু তারা' : 'সবাই'}</span><button class="btnr" data-bdel="${q}">বাদ দিন</button></div>`).join('') : '<p class="mut">কোনো প্রশ্ন দেওয়া হয়নি।</p>'}</div>
+        <div class="row"><div><label>প্রশ্ন নম্বর</label><input id="k_bq" inputmode="numeric" autocomplete="off" placeholder="যেমন ১৬"></div>
+        <div><label>নম্বর</label><select id="k_bm"><option value="full">পূর্ণ নম্বর (${num(exam.mark)})</option><option value="part">আংশিক নম্বর</option></select></div>
+        <div id="k_bpw" class="hide"><label>কত নম্বর</label><input id="k_bp" type="number" step="0.01" min="0" value="${Math.round(exam.mark / 2 * 100) / 100}"></div>
+        <div><label>কারা পাবে</label><select id="k_bw"><option value="all">সবাই (খালি রাখলেও)</option><option value="answered">যারা দাগ দিয়েছে শুধু তারা</option></select></div></div>
+        <button class="btn2" id="k_badd" style="margin-top:8px">যোগ করুন</button></div>
         <div class="card"><h3>উত্তরপত্রের OMR শিট${exam.sets.length ? ` (সেট ${esc(exam.sets[set])})` : ''}</h3><p class="mut">সঠিক উত্তরের বৃত্তগুলো কালো করে দেখানো হলো। প্রিন্ট করে খাতা মেলানোর জন্য রাখতে পারেন।</p>
         <div class="row"><button class="btn2" id="k_print">উত্তরপত্র শিট প্রিন্ট${exam.sets.length > 1 ? ' (সব সেট)' : ''}</button></div>
         ${keyTabs()}<div class="sheetprev" id="k_prev"></div></div>`;
@@ -299,6 +312,12 @@
         res.answers.forEach((a, i) => { if (off + i < exam.nQ) K[off + i] = a >= 0 ? a : null; });
         render(); toast(`শিট থেকে উত্তর বসানো হয়েছে${tpl.pages > 1 ? ` (পাতা ${bn((res.page || 0) + 1)})` : ''}, মিলিয়ে দেখে সেভ করুন`, 4000);
       });
+      const saveB = async msg => { await DB.put('exams', exam); await regrade(exam); const n = (await DB.by('results', 'exam', exam.id)).length; render(); toast(msg + (n ? `, ${bn(n)}টি খাতার নম্বর নতুন করে হিসাব হলো` : ''), 3500); };
+      $('k_bm').onchange = () => $('k_bpw').classList.toggle('hide', $('k_bm').value !== 'part');
+      $('k_badd').onclick = async () => { const q = +toEn($('k_bq').value) - 1; if (!(q >= 0 && q < exam.nQ)) return toast(`প্রশ্ন নম্বর ১ থেকে ${bn(exam.nQ)} এর মধ্যে দিন`);
+        const m = $('k_bm').value === 'full' ? +exam.mark : +$('k_bp').value; if (!(m >= 0) || m > exam.mark) return toast(`নম্বর ০ থেকে ${num(exam.mark)} এর মধ্যে দিন`);
+        exam.bonus = exam.bonus || {}; (exam.bonus[set] = exam.bonus[set] || {})[q] = { m, who: $('k_bw').value }; await saveB(`প্রশ্ন ${bn(q + 1)} এ নম্বর দেওয়া হলো`); };
+      el.querySelectorAll('[data-bdel]').forEach(b => b.onclick = async () => { delete exam.bonus[set][b.dataset.bdel]; await saveB('বাদ দেওয়া হয়েছে'); });
       $('k_save').onclick = async () => { await DB.put('exams', exam); await regrade(exam); toast('উত্তরপত্র সেভ হয়েছে');
         const n = (await DB.by('results', 'exam', exam.id)).length; if (n) toast(`উত্তরপত্র সেভ হয়েছে, ${bn(n)}টি খাতার নম্বর নতুন করে হিসাব হলো`, 3500); };
     };
@@ -630,7 +649,7 @@
     // per question analysis
     const P = tplOf(exam).pages, pagesLeft = r => P > 1 ? Array.from({ length: needP(exam) }, (_, i) => i).filter(i => !(r.pagesDone || [0]).includes(i)) : [];
     const noKey = keyMissing(exam).length;
-    const qa = Array.from({ length: exam.nQ }, (_, i) => { let c = 0, n = 0; rs.forEach(r => { const k = keyOf(exam, r.set, r.roll)[i]; if (k == null) return; n++; if (r.answers[i] === k) c++; }); return n ? c / n : null; });
+    const qa = Array.from({ length: exam.nQ }, (_, i) => { let c = 0, n = 0; rs.forEach(r => { const k = keyOf(exam, r.set, r.roll)[i]; if (k == null || bonusOf(exam, r.set)[i]) return; n++; if (r.answers[i] === k) c++; }); return n ? c / n : null; });
     el.innerHTML = `${noKey ? `<div class="probs noprint">উত্তরপত্র অসম্পূর্ণ, তাই নম্বর পুরো হিসাব হয়নি। <a href="#/exam/${exam.id}/key">উত্তরপত্র দিন</a>, সব খাতার নম্বর নিজে থেকে হিসাব হবে।</div>` : ''}
       <div class="card"><div class="mut">${esc(examLine(exam))}</div><div class="stat"><div><b>${bn(rs.length)}</b>খাতা</div><div><b>${num(Math.max(...sc))}</b>সর্বোচ্চ</div><div><b>${num(avg)}</b>গড়</div><div><b>${num(Math.min(...sc))}</b>সর্বনিম্ন</div><div><b>${num(rs[0].full)}</b>পূর্ণমান</div></div>
       <div class="row rowsm noprint" style="margin-top:8px"><button id="r_csv">Excel</button><button class="btn2" id="r_print">প্রিন্ট</button><a class="btn btnok" href="#/exam/${exam.id}/sms">📩 সবাইকে SMS (${bn(rs.filter(r => r.smsAt).length)}/${bn(rs.length)})</a></div></div>
@@ -695,8 +714,8 @@
   }
   // wrong questions with the right option, short to keep the SMS cheap: "3B,7D" = Q3 answer B, Q7 answer D (blank ones are left out)
   function wrongList(exam, r, en) {
-    const key = keyOf(exam, r.set, r.roll), L = en ? SHEET.LABELS.en : SHEET.LABELS.bn, out = [];
-    (r.answers || []).forEach((a, i) => { const k = key[i]; if (k == null || k < 0 || a === k || a === -1) return; out.push(`${en ? i + 1 : bn(i + 1)}${L[k]}`); });
+    const key = keyOf(exam, r.set, r.roll), B = bonusOf(exam, r.set), L = en ? SHEET.LABELS.en : SHEET.LABELS.bn, out = [];
+    (r.answers || []).forEach((a, i) => { const k = key[i]; if (B[i] || k == null || k < 0 || a === k || a === -1) return; out.push(`${en ? i + 1 : bn(i + 1)}${L[k]}`); });
     return out;
   }
   function smsText(tpl, exam, r, st) {
