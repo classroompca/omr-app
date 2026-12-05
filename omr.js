@@ -245,6 +245,8 @@
     blocks.push({ list: tpl.r.filter(p => p[1] < 5), r: tpl.rd });
     blocks.push({ list: tpl.r.filter(p => p[1] >= 5), r: tpl.rd });
     if (tpl.s.length) blocks.push({ list: tpl.s, r: tpl.rd });
+    const pg = tpl.pg || [];
+    if (pg.length) blocks.push({ list: pg, r: tpl.rd });
     let qual = 0;
     for (const b of blocks) { const o = align(b.list, b.r); b.list.forEach(p => offs.set(p, o));
       qual += ringScore(b.list, b.r, o[0], o[1]) / (b.list.length * RING.length); }
@@ -253,7 +255,7 @@
 
     const fills = new Map(), spill = new Map();
     tpl.a.forEach(p => fills.set(p, fillOf(p, tpl.ra, offs.get(p), spill)));
-    tpl.r.concat(tpl.s).forEach(p => fills.set(p, fillOf(p, tpl.rd, offs.get(p))));
+    tpl.r.concat(tpl.s, pg).forEach(p => fills.set(p, fillOf(p, tpl.rd, offs.get(p))));
 
     const FULL = opts.full || 0.95, PART = opts.part || 0.25;
     const st = v => v >= FULL ? 2 : v >= PART ? 1 : 0;   // 2 full, 1 partial, 0 empty
@@ -283,7 +285,8 @@
     const T = FULL;
     const roll = digits(tpl.r), sd = tpl.s.length ? digits(tpl.s)[0] : 0;
     const okd = d => typeof d === 'number';
-    return { ok: true, qual, corners: dst, answers, partial, outside, spill, rollDigits: roll,
+    const pd = pg.length ? digits(pg)[0] : 0;
+    return { ok: true, pageDigit: pd, page: okd(pd) ? pd : null, qual, corners: dst, answers, partial, outside, spill, rollDigits: roll,
       roll: roll.every(okd) ? roll.join('') : null, setDigit: sd, set: okd(sd) ? sd : null, T, PART, H, offs, fills, canvas: big, ppm };
   }
 

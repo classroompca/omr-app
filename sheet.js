@@ -42,6 +42,9 @@
     for (let c = 0; c < rollDigits; c++) for (let d = 0; d < 10; d++) r.push([c, d, rollX0 + c * dx, idY0 + d * dy]);
     let setX = null;
     if (sets.length) { boxes.set = { x: edge, w: 17 }; setX = edge + 8.5; edge += 19; sets.forEach((lab, i) => s.push([0, i, setX, idY0 + i * dy])); }
+    const pages = Math.max(1, Math.min(6, cfg.pages | 0 || 1)), pg = [];
+    let pgX = null;
+    if (pages > 1) { boxes.page = { x: edge, w: 13 }; pgX = edge + 6.5; edge += 15; for (let i = 0; i < pages; i++) pg.push([0, i, pgX, idY0 + i * dy]); }
     let codeX0 = null;
     if (codeDigits) { boxes.code = digitBox(codeDigits); codeX0 = boxes.code.x0; for (let c = 0; c < codeDigits; c++) for (let d = 0; d < 10; d++) r.push([rollDigits + c, d, codeX0 + c * dx, idY0 + d * dy]); }
     const infoX = Math.max(edge + 1, 104);
@@ -65,8 +68,20 @@
       for (let o = 0; o < nOpt; o++) a.push([q, o, x0 + c * (colW + gap) + numW + ra + o * optDx, top + ra + row * pitch]);
       col[q] = c;
     }
-    return { v: 2, W, H, MS, marks, a, r, s, ra, rd, nQ, nOpt, rollDigits, codeDigits, sets, rows, cols, pitch, col, optDx,
+    return { v: 2, pages, pg, pgX, totalQ: Math.max(nQ, cfg.totalQ | 0), W, H, MS, marks, a, r, s, ra, rd, nQ, nOpt, rollDigits, codeDigits, sets, rows, cols, pitch, col, optDx,
       lang: cfg.lang || 'bn', top, x0, colW, gap, numW, setX, codeX0, rollX0, idTop, idY0, dy, dx, infoX, boxes };
+  }
+
+  // whole exam (up to 300 questions) -> one page template; pages share geometry, each holds perPage questions
+  function paged(cfg) {
+    const total = Math.max(1, Math.min(300, cfg.nQ | 0));
+    let err;
+    for (let pages = Math.ceil(total / 100); pages <= 6; pages++) {
+      const perPage = Math.ceil(total / pages);
+      if (pages > 1 && (pages - 1) * perPage >= total) continue;
+      try { const t = layout(Object.assign({}, cfg, { nQ: perPage, pages, totalQ: total })); t.perPage = perPage; return t; } catch (e) { err = e; }
+    }
+    throw err || new Error('শিট বানানো গেল না');
   }
 
   const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -96,8 +111,9 @@
     if (D.subtitle) { ty += 5.2; o.push(`<text x="${cx}" y="${ty}" text-anchor="middle" font-size="3.5" fill="${T.bandTxt}">${esc(D.subtitle)}</text>`); }
     if (D.address) { ty += 4.4; o.push(`<text x="${cx}" y="${ty}" text-anchor="middle" font-size="3" fill="${T.bandTxt}">${esc(D.address)}</text>`); }
     const examLine = info.exam || 'বহুনির্বাচনি প্রশ্নের উত্তরপত্র';
-    o.push(`<rect x="${cx - 45}" y="${8 + bandH - 7.4}" width="90" height="5.6" rx="2.8" fill="#fff" opacity="0.95"/>`);
-    o.push(`<text x="${cx}" y="${8 + bandH - 3.5}" text-anchor="middle" font-size="3.3" font-weight="700" fill="#333">${esc(examLine)}</text>`);
+    const pw = D.logo ? 112 : 130, efs = Math.max(2, Math.min(3.3, (pw - 6) / (examLine.length * 0.55)));
+    o.push(`<rect x="${cx - pw / 2}" y="${8 + bandH - 7.4}" width="${pw}" height="5.6" rx="2.8" fill="#fff" opacity="0.95"/>`);
+    o.push(`<text x="${cx}" y="${8 + bandH - 4.6 + efs * 0.34}" text-anchor="middle" font-size="${efs.toFixed(2)}" font-weight="700" fill="#333">${esc(examLine)}</text>`);
 
     // ---- write-in fields ----
     const fl = (D.fields || []).map(k => FIELDS[k]).filter(Boolean).concat(String(D.extra || '').split(',').map(x => x.trim()).filter(Boolean)).slice(0, 6);
@@ -136,6 +152,11 @@
       box(t.boxes.set.x, t.boxes.set.w, D.setLabel || 'সেট');
       t.s.forEach(([, i, x, y]) => bubble(x, y, t.rd, esc(t.sets[i]), 2.6, fill.set === i));
     }
+    const page = info.page | 0;
+    if (t.pages > 1) {
+      box(t.boxes.page.x, t.boxes.page.w, 'পাতা');
+      t.pg.forEach(([, i, x, y]) => bubble(x, y, t.rd, num(i + 1), 2.6, i === page));
+    }
     if (t.codeDigits) digitCols(t.boxes.code, t.codeDigits, D.codeLabel || 'কোড', fill.code);
 
     // ---- instructions ----
@@ -169,27 +190,29 @@
     });
 
     // ---- answers ----
+    const off = page * t.nQ, onPage = Math.max(0, Math.min(t.nQ, (t.totalQ || t.nQ) - off));
     const ansTop = t.top - 6.6, last = t.top + t.ra + (t.rows - 1) * t.pitch + t.ra + 1.8;
     for (let c = 0; c < t.cols; c++) {
+      if (c * t.rows >= onPage) break;
       const x = t.x0 + c * (t.colW + t.gap) - 1.5, w = t.colW + 1.5;
       o.push(`<rect x="${x}" y="${ansTop}" width="${w}" height="${last - ansTop}" rx="2.2" fill="#fff" stroke="${T.line}" stroke-width="0.4"/>`);
       o.push(`<path d="M${x} ${ansTop + 5.2} v-3 a2.2 2.2 0 0 1 2.2 -2.2 h${w - 4.4} a2.2 2.2 0 0 1 2.2 2.2 v3 z" fill="${T.tint}"/>`);
       for (let k = 0; k < t.nOpt; k++) o.push(`<text x="${x + 1.5 + t.numW + t.ra + k * t.optDx}" y="${ansTop + 3.9}" text-anchor="middle" font-size="2.8" font-weight="700" fill="#555">${L[k]}</text>`);
-      for (let row = 0; row < t.rows; row++) if (row % 2 === 1 && c * t.rows + row < t.nQ)
+      for (let row = 0; row < t.rows; row++) if (row % 2 === 1 && c * t.rows + row < onPage)
         o.push(`<rect x="${x + 0.5}" y="${t.top + t.ra + row * t.pitch - t.pitch / 2}" width="${w - 1}" height="${t.pitch}" fill="${T.tint}"/>`);
     }
     const fa = fill.answers;
-    for (let q = 1; q <= t.nQ; q++) {
-      const ps = t.a.filter(p => p[0] === q);
-      o.push(`<text x="${ps[0][2] - t.ra - 1.6}" y="${ps[0][3] + 1.15}" text-anchor="end" font-size="3.1" font-weight="700" fill="#444">${num(q)}</text>`);
-      ps.forEach(([, k, x, y]) => bubble(x, y, t.ra, L[k], 2.8, fa && fa[q - 1] === k));
+    for (let q = 1; q <= onPage; q++) {
+      const ps = t.a.filter(p => p[0] === q), Q = off + q;
+      o.push(`<text x="${ps[0][2] - t.ra - 1.6}" y="${ps[0][3] + 1.15}" text-anchor="end" font-size="${Q > 99 ? 2.7 : 3.1}" font-weight="700" fill="#444">${num(Q)}</text>`);
+      ps.forEach(([, k, x, y]) => bubble(x, y, t.ra, L[k], 2.8, fa && fa[Q - 1] === k));
     }
     // ---- footer ----
-    const code = `${t.nQ}-${t.nOpt}-${t.rollDigits}-${t.sets.length}${t.codeDigits ? '-' + t.codeDigits : ''}`;
-    o.push(`<text x="105" y="289.8" text-anchor="middle" font-size="2.6" fill="#777">${esc(D.footer || '')}${D.footer ? '   ·   ' : ''}শিট ${code}</text>`);
+    const code = `${t.totalQ || t.nQ}-${t.nOpt}-${t.rollDigits}-${t.sets.length}${t.codeDigits ? '-' + t.codeDigits : ''}`;
+    o.push(`<text x="105" y="289.8" text-anchor="middle" font-size="2.6" fill="#777">${esc(D.footer || '')}${D.footer ? '   ·   ' : ''}শিট ${code}${t.pages > 1 ? `   ·   পাতা ${num(page + 1)}/${num(t.pages)}` : ''}</text>`);
     o.push('</svg>');
     return o.join('');
   }
 
-  window.SHEET = { layout, svg, LABELS, THEMES, FIELDS, DEFAULT_DESIGN, bn };
+  window.SHEET = { layout, paged, svg, LABELS, THEMES, FIELDS, DEFAULT_DESIGN, bn };
 })();
