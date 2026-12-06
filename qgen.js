@@ -83,7 +83,7 @@
         const tp = T[i % T.length];
         let g, tries = 0;
         do { g = tp.gen(Rn); tries++; } while ((used[i].has(g.key) || mine.has(tp.id + g.key)) && tries < 400);
-        if (tries >= 400) warn.push(tp.kind === 'mcq' ? `প্রশ্ন ${i + 1} (${tp.topic}): রূপ কম, তাই কয়েকজন একই প্রশ্ন পাবে (অপশন এলোমেলো)` : `প্রশ্ন ${i + 1} (${tp.topic}): এত ছাত্রের জন্য যথেষ্ট আলাদা সংখ্যা নেই`);
+        if (tries >= 400) warn.push(tp.kind === 'mcq' ? `প্রশ্ন ${i + 1} (${tp.topic}): রূপ কম, তাই কয়েকজন একই প্রশ্ন পাবে (অপশন এলোমেলো)` : `প্রশ্ন ${i + 1} (${tp.topic}): এত শিক্ষার্থীর জন্য যথেষ্ট আলাদা সংখ্যা নেই`);
         used[i].add(g.key); mine.add(tp.id + g.key);
         const o = g.opts ? { opts: g.opts, answer: g.answer } : options(Rn, g.value, g.unit, g.wrong.length ? g.wrong : [g.value * 2]);
         qs.push({ n: i + 1, type: tp.id, topic: tp.topic, stem: g.stem, opts: o.opts, answer: o.answer });
