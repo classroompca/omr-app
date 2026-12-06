@@ -40,7 +40,7 @@
         const s = I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0];
         const m = s / ((y1 - y0) * (x1 - x0));
         const v = R[y * w + x];
-        B[y * w + x] = ((v < m * 0.6 || v < p90 * 0.4) && v < m * 0.9 && v < 130) ? 1 : 0;
+        B[y * w + x] = ((v < m * 0.6 || v < p90 * 0.5) && v < m * 0.9 && v < Math.max(130, p90 * 0.55)) ? 1 : 0;
       }
     }
     // connected components (4-neighbour, iterative)
@@ -188,15 +188,32 @@
     // coverage = share of sample points inside the bubble that are clearly darker than the paper around it.
     const COV = [];
     for (let yy = -4; yy <= 4; yy++) for (let xx = -4; xx <= 4; xx++) if (xx * xx + yy * yy <= 16) COV.push([xx / 4, yy / 4]);
-    const RAW = new Map();   // plain ink coverage of each bubble, before the strict full-bubble rules
+    const RAW = new Map();   // plain ink coverage of each bubble
+    // Sheet-wide ink level: on a blurry / low-contrast phone photo the pen marks are grey, not black.
+    // Measure how dark the inked bubbles really are on THIS photo and set the "dark" line between ink and paper.
+    let DELTA = null, OMED = 200;
+    function levels(list, r) {
+      const os = [], inks = [];
+      for (const p of list) {
+        const off = offs.get(p) || [0, 0], cx = p[2] + off[0], cy = p[3] + off[1];
+        let o = 0; for (const [ux, uy] of RING) { const q = H(cx + ux * (r + 0.9), cy + uy * (r + 0.9)); o += sR(q[0], q[1]); }
+        o /= RING.length; const iv = [];
+        for (const [ux, uy] of COV) if (ux * ux + uy * uy <= 0.5) { const q = H(cx + ux * r * 0.72, cy + uy * r * 0.72); iv.push(sR(q[0], q[1])); }
+        iv.sort((a, b) => a - b); os.push(o); if (o - iv[Math.floor(iv.length * 0.3)] > 55) inks.push(iv[Math.floor(iv.length * 0.3)]);
+      }
+      const med = a => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];
+      return { o: med(os), ink: inks.length >= 2 ? med(inks) : null };
+    }
     function fillOf(p, r, off, spill) {
       const cx = p[2] + off[0], cy = p[3] + off[1];
       let o = 0;
       for (const [ux, uy] of RING) { const q = H(cx + ux * (r + 0.9), cy + uy * (r + 0.9)); o += sR(q[0], q[1]); }
       o = Math.max(o / RING.length, 60);
+      // dark = clearly darker than the paper around this bubble; the line moves toward the paper when ink is grey
+      const dl = Math.min(o * (1 - (opts.dk || 0.62)), DELTA == null ? 1e9 : Math.max(opts.dmin || 32, DELTA * o / OMED));
       let dark = 0, idk = 0, inn = 0; const sd = new Float64Array(8), sn = new Float64Array(8);
       for (const [ux, uy] of COV) {
-        const q = H(cx + ux * r * 0.72, cy + uy * r * 0.72), v = sR(q[0], q[1]), d = (v < o * (opts.dk || 0.62) && o - v > 30) ? 1 : 0;
+        const q = H(cx + ux * r * 0.72, cy + uy * r * 0.72), v = sR(q[0], q[1]), d = (o - v > dl && o - v > 30) ? 1 : 0;
         dark += d; if (ux * ux + uy * uy <= 0.5) { idk += d; inn++; }
         if (ux * ux + uy * uy > 0.2 && ux * ux + uy * uy <= 0.65) { const k = Math.floor(((Math.atan2(uy, ux) + Math.PI) / (2 * Math.PI)) * 8) % 8; sd[k] += d; sn[k]++; }
       }
@@ -224,16 +241,17 @@
         let rays = 0; for (let k = 0; k < n; k++) if (short[k] && !short[(k + n - 1) % n]) rays++;
         if (rays === 0 && short.every(Boolean)) rays = 1;
         const long = reach.some(Boolean);
-        // spill = a long stroke going well outside, or spikes in 3+ directions
-        rays = long || rays >= 3 ? Math.max(rays, 1) : 0;
+        // spill = a long stroke going well outside the bubble (struck through / line to another bubble).
+        // Short spikes from a quick scribble fill are normal and do not count.
+        rays = long || (opts.spikes && rays >= 3) ? Math.max(rays, 1) : 0;
         spill.set(p, rays);
         if (opts.dbg) opts.dbg.set(p, [+(dark / COV.length).toFixed(2), +(idk / inn).toFixed(2), rays, +sol(0.3).toFixed(2), +sol(0.4).toFixed(2), +sol(0.5).toFixed(2), Math.round(ink), Math.round(o)]);
       }
-      // a bubble with an empty side (half filled, tick, crescent) cannot count as full
-      if (mn < 0.3) return Math.min(cov, 0.6);
-      // solid in the middle and mostly covered = full, even if the edge is a little uneven;
-      // white gaps in the middle (scribble, circle, cross, dot) = not full
-      return (cov >= (opts.cf || 0.85) && idk / inn >= (opts.inT || 0.95) && sol(0.3) >= (opts.sol || 0.88)) ? Math.max(cov, 0.95) : Math.min(cov, 0.94);
+      // a bubble with a whole empty side (half filled, tick, crescent) cannot count as filled.
+      // Two neighbouring sectors must be empty: a small glare spot from shiny pen ink empties at most one.
+      let mn2 = 1; for (let k = 0; k < 8; k++) mn2 = Math.min(mn2, (sd[k] + sd[(k + 1) % 8]) / (sn[k] + sn[(k + 1) % 8]));
+      if (mn2 < 0.25) return Math.min(cov, 0.5);
+      return cov;
     }
 
     // alignment blocks: answers per column in groups of 5 rows; roll digits in two halves; set column
@@ -254,28 +272,30 @@
     qual /= blocks.length;
     if (qual < (opts.minQual || 12)) return { ok: false, err: 'corners', qual };
 
+    const lv = levels(tpl.a, tpl.ra);
+    OMED = lv.o || 200; if (lv.ink != null) DELTA = 0.5 * (OMED - lv.ink);
     const fills = new Map(), spill = new Map();
     tpl.a.forEach(p => fills.set(p, fillOf(p, tpl.ra, offs.get(p), spill)));
     tpl.r.concat(tpl.s, pg).forEach(p => fills.set(p, fillOf(p, tpl.rd, offs.get(p))));
 
-    const FULL = opts.full || 0.95, PART = opts.part || 0.25;
-    const st = v => v >= FULL ? 2 : v >= PART ? 1 : 0;   // 2 full, 1 partial, 0 empty
+    // A bubble is taken when most of it is dark (a small white glare spot or an uneven edge is fine).
+    // The clearly filled bubble wins over a faint stray mark in the same row; two well-inked bubbles = double.
+    const FULL = opts.full || 0.62, PART = opts.part || 0.25, DBL = opts.dbl || 0.5;
     const answers = [], partial = [], outside = [];
     for (let q = 1; q <= tpl.nQ; q++) {
-      const ps = tpl.a.filter(p => p[0] === q), s2 = ps.map(p => st(fills.get(p)));
-      const full = ps.filter((p, i) => s2[i] === 2).map(p => p[1]), np = s2.filter(x => x === 1).length;
-      const out = ps.some((p, i) => s2[i] && spill.get(p) > 0);
-      // two or more bubbles clearly inked (full, or at least half covered) = double answer, even if neither is perfectly filled
-      const heavy = ps.filter(p => fills.get(p) >= (opts.dbl || 0.5)).length;
+      const ps = tpl.a.filter(p => p[0] === q), v = ps.map(p => fills.get(p));
+      const full = ps.filter((p, i) => v[i] >= FULL), heavy = v.filter(x => x >= DBL).length;
       let a;
-      if (full.length > 1 || (heavy > 1 && full.length + np > 1)) a = -2;   // more than one answer: invalid
-      else if (out) { a = -4; outside.push(q); }    // ink spilled outside the bubble: invalid
-      else if (np) { a = -3; partial.push(q); }     // half filled / unclear: invalid
-      else a = full.length ? full[0] : -1;          // -1 blank
+      if (full.length > 1 || (full.length === 1 && heavy > 1)) a = -2;    // more than one answer: invalid
+      else if (full.length === 1) {
+        if (spill.get(full[0]) > 0) { a = -4; outside.push(q); }        // ink spilled well outside the bubble: invalid
+        else a = full[0][1];
+      } else if (v.some(x => x >= PART)) { a = -3; partial.push(q); }    // half filled / unclear: check by hand
+      else a = -1;                                                        // blank
       answers.push(a);
     }
     // roll / set / page digits: about 80% filled is enough; each column must have exactly one such bubble
-    const DFULL = opts.dfull || 0.8;
+    const DFULL = opts.dfull || 0.62;
     function digits(list) {
       const cols = [...new Set(list.map(p => p[0]))].sort();
       return cols.map(c => {
@@ -345,5 +365,14 @@
     return out;
   }
 
-  window.OMR = { read, annotate, rectify };
+  // quick check on a live camera frame: are the four corner squares in view, and how big is the sheet?
+  function detect(img, tpl) {
+    const small = toCanvas(img, 720), sc = channels(small);
+    const m = pickCorners(findMarks(sc.R, sc.w, sc.h), sc.w, sc.h, tpl);
+    if (!m) return null;
+    const f = img.width / small.width, pts = ['tl', 'tr', 'bl', 'br'].map(k => [m[k].x * f, m[k].y * f]);
+    const span = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]) / Math.min(img.width, img.height);
+    return { pts, span };
+  }
+  window.OMR = { read, detect, annotate, rectify };
 })();

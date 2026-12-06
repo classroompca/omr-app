@@ -304,14 +304,14 @@
         render(); toast(bad ? `${bn(bad)}টি অক্ষর চেনা যায়নি` : 'বসানো হয়েছে');
       };
       $('k_scan').onclick = () => pickImages(false, async files => {
-        const tpl = tplOf(exam), img = await loadImg(files[0]), res = OMR.read(img, tpl);
+        const tpl = tplOf(exam), img = await loadImg(files[0]), res = files[0]._res || OMR.read(img, tpl);
         if (!res.ok) return toast(readErr(res), 4000);
         const off = (res.page || 0) * tpl.perPage;
         if (exam.sets.length && res.set != null && res.set < exam.sets.length && res.set !== set) { set = res.set; exam.keys[set] = exam.keys[set] || Array(exam.nQ).fill(null); }
         const K = exam.keys[set];
         res.answers.forEach((a, i) => { if (off + i < exam.nQ) K[off + i] = a >= 0 ? a : null; });
         render(); toast(`শিট থেকে উত্তর বসানো হয়েছে${tpl.pages > 1 ? ` (পাতা ${bn((res.page || 0) + 1)})` : ''}, মিলিয়ে দেখে সেভ করুন`, 4000);
-      });
+      }, false, { tpl: tplOf(exam) });
       const saveB = async msg => { await DB.put('exams', exam); await regrade(exam); const n = (await DB.by('results', 'exam', exam.id)).length; render(); toast(msg + (n ? `, ${bn(n)}টি খাতার নম্বর নতুন করে হিসাব হলো` : ''), 3500); };
       el.querySelectorAll('.keygrid .kq b').forEach(bq => { bq.style.cursor = 'pointer'; bq.title = 'ভুল/বাতিল প্রশ্নে নম্বর দিতে চাপুন'; bq.onclick = () => { const v = toEn(bq.textContent); if ($('k_bq').querySelector(`option[value="${v}"]`)) { $('k_bq').value = v; $('k_bq').scrollIntoView({ block: 'center' }); } }; });
       $('k_bm').onchange = () => $('k_bpw').classList.toggle('hide', $('k_bm').value !== 'part');
@@ -460,36 +460,106 @@
   }
 
   // ---------- scanning ----------
-  function pickImages(multi, cb, useInput) {
-    if (!multi && !useInput && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) return liveCamera(cb);
+  function pickImages(multi, cb, useInput, cam) {
+    if (!multi && !useInput && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) return liveCamera(cb, cam || {});
     const inp = multi ? $('gal') : $('cam');
     inp.onchange = () => { const f = [...inp.files]; inp.value = ''; if (f.length) cb(f); };
     inp.click();
   }
   // the app's own camera view: always asks for the back camera (the file picker's "capture" is ignored by some phones and opens the front one)
-  async function liveCamera(cb) {
+  // Auto capture (like EvalBee): the camera watches the frame, and as soon as the four corner squares are steady
+  // and the sheet reads cleanly, it takes the picture by itself. cam.tpl = sheet layout, cam.many = keep the
+  // camera open for the next sheet (scan tab), otherwise it closes after one sheet.
+  async function liveCamera(cb, cam) {
+    const tpl = cam.tpl, many = !!cam.many;
+    if (S.autoCap === undefined) S.autoCap = true;
     const ov = document.createElement('div');
     ov.style.cssText = 'position:fixed;inset:0;z-index:50;background:#000;display:flex;flex-direction:column';
-    ov.innerHTML = `<div style="flex:1;position:relative;overflow:hidden"><video playsinline autoplay muted style="width:100%;height:100%;object-fit:contain"></video>
-      <div style="position:absolute;left:50%;top:50%;width:min(80vw,56vh);aspect-ratio:210/297;transform:translate(-50%,-50%);border:2px dashed rgba(255,255,255,.7);border-radius:6px;pointer-events:none"></div>
-      <div class="cm_msg" style="position:absolute;top:10px;left:0;right:0;text-align:center;color:#fff;font-size:14px;text-shadow:0 1px 3px #000">শিটের চার কোণের কালো ঘর ফ্রেমের ভেতরে রেখে ছবি তুলুন</div></div>
-      <div style="display:flex;gap:10px;justify-content:center;align-items:center;padding:14px;background:#111">
-      <button class="btn2 cm_x" style="flex:0 0 auto">✕ বন্ধ</button><button class="cm_go" style="flex:0 0 auto;width:74px;height:74px;border-radius:50%;font-size:28px;padding:0">📸</button><button class="btn2 cm_sw" style="flex:0 0 auto">🔄 ক্যামেরা</button></div>
-      <div style="text-align:center;padding:0 0 10px;background:#111"><a href="#" class="cm_sys" style="color:#9cf;font-size:13px">ফোনের ক্যামেরা অ্যাপ দিয়ে তুলুন</a></div>`;
+    ov.innerHTML = `<div class="cm_box" style="flex:1;position:relative;overflow:hidden"><video playsinline autoplay muted style="width:100%;height:100%;object-fit:contain"></video>
+      <canvas class="cm_ov" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></canvas>
+      <div class="cm_frame" style="position:absolute;left:50%;top:50%;width:min(80vw,56vh);aspect-ratio:210/297;transform:translate(-50%,-50%);border:2px dashed rgba(255,255,255,.7);border-radius:6px;pointer-events:none"></div>
+      <div class="cm_msg" style="position:absolute;top:10px;left:8px;right:8px;text-align:center;color:#fff;font-size:15px;text-shadow:0 1px 3px #000">শিটের চার কোণের কালো ঘর ফ্রেমের ভেতরে রাখুন</div>
+      <div class="cm_done" style="position:absolute;bottom:10px;left:8px;right:8px;text-align:center;color:#b9f6ca;font-size:15px;font-weight:700;text-shadow:0 1px 3px #000"></div></div>
+      <div style="display:flex;gap:10px;justify-content:center;align-items:center;padding:12px;background:#111">
+      <button class="btn2 cm_x" style="flex:0 0 auto">${many ? '✓ শেষ' : '✕ বন্ধ'}</button><button class="cm_go" style="flex:0 0 auto;width:70px;height:70px;border-radius:50%;font-size:26px;padding:0">📸</button><button class="btn2 cm_sw" style="flex:0 0 auto">🔄</button></div>
+      <div style="display:flex;justify-content:center;gap:18px;align-items:center;padding:0 0 10px;background:#111;color:#ddd;font-size:13px">
+      ${tpl ? `<label style="display:flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" class="cm_auto" ${S.autoCap ? 'checked' : ''}>অটো ছবি</label>` : ''}<a href="#" class="cm_sys" style="color:#9cf">ফোনের ক্যামেরা অ্যাপ</a></div>`;
     document.body.appendChild(ov);
-    const v = ov.querySelector('video'); let stream = null, facing = 'environment';
+    const q = c => ov.querySelector(c), v = q('video'), oc = q('.cm_ov'), msg = q('.cm_msg'), done = q('.cm_done');
+    let stream = null, facing = 'environment', alive = true, busy = false, last = null, steady = 0, gone = true, taken = 0, lastKey = '', timer = 0, capPts = null;
+    const say = t => { if (msg.textContent !== t) msg.textContent = t; };
     const stop = () => { if (stream) stream.getTracks().forEach(x => x.stop()); stream = null; };
-    const close = () => { stop(); ov.remove(); };
+    const close = () => { alive = false; clearTimeout(timer); stop(); ov.remove(); };
     const start = async () => { stop();
-      try { stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 3840 }, height: { ideal: 2160 } } }); v.srcObject = stream; await v.play().catch(() => {}); }
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 3840 }, height: { ideal: 2160 } } }); v.srcObject = stream; await v.play().catch(() => {});
+        // ask the camera to keep focusing (where the phone allows it)
+        try { const tr = stream.getVideoTracks()[0], cp = tr.getCapabilities ? tr.getCapabilities() : {}; if (cp.focusMode && cp.focusMode.includes('continuous')) await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) {}
+        loop(); }
       catch (e) { close(); toast('অ্যাপের ক্যামেরা খোলা যায়নি, ফোনের ক্যামেরা খুলছে', 3000); pickImages(false, cb, true); } };
-    ov.querySelector('.cm_x').onclick = close;
-    ov.querySelector('.cm_sw').onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; start(); };
-    ov.querySelector('.cm_sys').onclick = ev => { ev.preventDefault(); close(); pickImages(false, cb, true); };
-    ov.querySelector('.cm_go').onclick = () => {
+    const frame = () => { const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); return c; };
+    // draw the found corners over the video (green = steady, yellow = found)
+    const draw = (pts, col) => {
+      const bw = oc.clientWidth, bh = oc.clientHeight; if (oc.width !== bw) oc.width = bw; if (oc.height !== bh) oc.height = bh;
+      const x = oc.getContext('2d'); x.clearRect(0, 0, bw, bh); if (!pts) return;
+      const s = Math.min(bw / v.videoWidth, bh / v.videoHeight), ox = (bw - v.videoWidth * s) / 2, oy = (bh - v.videoHeight * s) / 2;
+      const P = pts.map(p => [ox + p[0] * s, oy + p[1] * s]);
+      x.strokeStyle = col; x.lineWidth = 4; x.beginPath(); [0, 1, 3, 2, 0].forEach((k, i) => i ? x.lineTo(...P[k]) : x.moveTo(...P[k])); x.stroke();
+      x.fillStyle = col; P.forEach(p => { x.beginPath(); x.arc(p[0], p[1], 9, 0, 7); x.fill(); });
+    };
+    const give = (c, res) => new Promise(ok => c.toBlob(b => {
+      if (!b) return ok(false);
+      const f = new File([b], 'camera.jpg', { type: 'image/jpeg' }); if (res) f._res = res;
+      if (navigator.vibrate) navigator.vibrate(90);
+      if (!many) close(); else { taken++; done.textContent = `✓ ${bn(taken)}টি খাতা নেওয়া হয়েছে${res && res.roll ? ` (শেষ রোল ${res.roll})` : ''}। পরের খাতা রাখুন`; }
+      cb([f]); ok(true);
+    }, 'image/jpeg', 0.92));
+    // one picture: read it here first, so a blurred or cut-off frame is never handed over
+    const tryTake = async (manual) => {
+      const c = frame();
+      if (!tpl) return give(c, null);
+      say('পড়া হচ্ছে…');
+      await new Promise(r => setTimeout(r, 20));
+      const res = OMR.read(c, tpl);
+      if (!res.ok) { if (manual) say(readErr(res)); return false; }
+      const key = (res.roll || '') + '|' + res.answers.join(',');
+      if (many && key === lastKey && !manual) return false;   // the same sheet is still lying there
+      lastKey = key; gone = false; steady = 0; capPts = last;
+      return give(c, res);
+    };
+    const loop = async () => {
+      if (!alive) return;
+      timer = setTimeout(loop, 220);
+      if (busy || !tpl || !v.videoWidth) return;
+      busy = true;
+      try {
+        const c = document.createElement('canvas'), k = Math.min(1, 720 / Math.max(v.videoWidth, v.videoHeight));
+        c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        const d = OMR.detect(c, tpl);
+        if (!d) { draw(null); last = null; steady = 0; gone = true; say(taken ? 'পরের খাতা ফ্রেমের ভেতরে রাখুন' : 'শিটের চার কোণের কালো ঘর ফ্রেমের ভেতরে রাখুন'); return; }
+        const pts = d.pts.map(p => [p[0] / k, p[1] / k]);
+        if (d.span < 0.42) { draw(pts, '#ffd54f'); steady = 0; last = pts; say('আরেকটু কাছে আনুন'); return; }
+        const move = last ? Math.max(...pts.map((p, i) => Math.hypot(p[0] - last[i][0], p[1] - last[i][1]))) / Math.max(v.videoWidth, v.videoHeight) : 1;
+        steady = move < 0.012 ? steady + 1 : 0; last = pts;
+        draw(pts, steady >= 2 ? '#00e676' : '#ffd54f');
+        if (!S.autoCap) { say('ঠিক আছে, এখন 📸 চাপুন'); return; }
+        // after a sheet is taken, wait until it is moved away (or another sheet is laid down in a new spot)
+        if (many && !gone && capPts) {
+          const mv = Math.max(...pts.map((p, i) => Math.hypot(p[0] - capPts[i][0], p[1] - capPts[i][1]))) / Math.max(v.videoWidth, v.videoHeight);
+          if (mv > 0.05) gone = true; else { say('আগের খাতাটি সরিয়ে পরেরটি রাখুন'); return; }
+        }
+        if (steady < 2) { say('নড়বেন না…'); return; }
+        await tryTake(false);
+      } catch (e) { console.error(e); }
+      finally { busy = false; }
+    };
+    q('.cm_x').onclick = close;
+    q('.cm_sw').onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; start(); };
+    q('.cm_sys').onclick = ev => { ev.preventDefault(); close(); pickImages(false, cb, true); };
+    if (q('.cm_auto')) q('.cm_auto').onchange = async () => { S.autoCap = q('.cm_auto').checked; await DB.setKV('settings', S); };
+    q('.cm_go').onclick = async () => {
       if (!v.videoWidth) return toast('ক্যামেরা এখনো চালু হয়নি');
-      const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
-      c.toBlob(b => { close(); if (b) cb([new File([b], 'camera.jpg', { type: 'image/jpeg' })]); }, 'image/jpeg', 0.92);
+      if (busy) return; busy = true;
+      try { await tryTake(true); } finally { busy = false; }
     };
     start();
   }
@@ -525,12 +595,12 @@
         try { await processOne(f, card); } catch (e) { console.error(e); card.innerHTML = `<div class="probs bad">${esc(e.message)}</div>`; }
       }
     };
-    $('s_cam').onclick = () => pickImages(false, run);
+    $('s_cam').onclick = () => pickImages(false, run, false, { tpl, many: true });
     $('s_gal').onclick = () => pickImages(true, run);
 
     async function processOne(file, card) {
       const img = await loadImg(file);
-      const res = OMR.read(img, tpl);
+      const res = file._res || OMR.read(img, tpl);
       if (!res.ok) { card.innerHTML = `<div class="probs bad">${esc(file.name || '')}: ${readErr(res)}</div>`; return; }
       const dg = splitDigits(tpl, res), P = tpl.pages;
       let page = P > 1 ? res.page : 0, seg = res.answers.slice();
@@ -598,7 +668,7 @@
         return probs.length;
       };
       // take a new photo of this same sheet; it replaces this card (and, once saved, the earlier result of that roll)
-      const rescan = () => pickImages(false, files => { card.innerHTML = '<p class="mut">পড়া হচ্ছে…</p>'; processOne(files[0], card); });
+      const rescan = () => pickImages(false, files => { card.innerHTML = '<p class="mut">পড়া হচ্ছে…</p>'; processOne(files[0], card); }, false, { tpl });
       const save = async manual => {
         if (!r.roll) return toast('রোল নম্বর দিন');
         if (P > 1 && page == null) return toast('পাতা নম্বর বেছে নিন');
