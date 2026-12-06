@@ -1,7 +1,8 @@
 // AI help for question templates: reads the teacher's material (images, PDF, PPTX, DOCX, text, links) and turns each
 // question into a template that the generator can vary per student. Calls the Claude API straight from this device
 // with the key saved in Settings; nothing goes through any other server.
-// Two providers, chosen by the key: a Google Gemini key (AIza…, free tier from aistudio.google.com) or a Claude key (sk-ant-…).
+// Two providers, chosen by the key: a Claude key (sk-ant-…) goes to Claude; any other key is a Google Gemini key
+// (AI Studio gives AQ.… keys now, older ones are AIza…; free tier from aistudio.google.com).
 (function () {
   'use strict';
   const MODEL = 'claude-opus-5-5';
@@ -74,7 +75,7 @@ Write in the same language as the source (usually Bengali). Formatting allowed i
 
 Set total_questions to the number of questions in the material (or the number the teacher asked for), and last_question to the last n you returned. Use notes for anything the teacher should check (in Bengali, short).`;
 
-  const isGemini = key => /^AIza/.test(String(key || '').trim());
+  const isGemini = key => { const k = String(key || '').trim(); return !!k && !/^sk-ant-/.test(k); };
   // runs the model over the material in parts of up to `per` questions until the whole set is done
   async function run(o) {
     if (!o.key) throw new Error('সেটিংসে AI key (Gemini বা Claude) দিন');
@@ -152,7 +153,7 @@ Set total_questions to the number of questions in the material (or the number th
           onStatus && onStatus(`Gemini ব্যস্ত বা ফ্রি সীমায় পৌঁছেছে, ${Math.round(wait)} সেকেন্ড পরে আবার চেষ্টা করছে…`);
           await sleep(wait * 1000); continue;
         }
-        if (st === 400 && /API key not valid|API_KEY_INVALID/i.test(m) || st === 401 || st === 403 && /key/i.test(m)) throw new Error('Gemini API key ঠিক নেই। সেটিংসে আবার দিন।');
+        if (st === 400 && /API key not valid|API_KEY_INVALID/i.test(m) || st === 401 || st === 403 && /key/i.test(m)) throw new Error('Gemini API key কাজ করছে না। aistudio.google.com/apikey থেকে key টা আবার পুরোটা কপি করে সেটিংসে দিন (শুরু বা শেষে ফাঁকা জায়গা যেন না থাকে)। তাও না হলে সেখানে নতুন একটা key বানিয়ে দিন।');
         if (st === 403) throw new Error('Gemini এই key দিয়ে কাজ করতে দিচ্ছে না: ' + m);
         if (st === 413 || /too large|exceeds/i.test(m)) throw new Error('ফাইল অনেক বড়, কয়েক ভাগে দিন।');
         throw new Error('Gemini-তে সমস্যা: ' + (m || st));
