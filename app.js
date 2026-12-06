@@ -1274,8 +1274,8 @@ ${absent.length ? `<div class="ab"><b>অনুপস্থিত (${bn(absent.l
       <a class="card" href="#/design" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:28px">🎨</span><div class="grow"><b>OMR শিট ডিজাইন</b><div class="mut">কোচিংয়ের নাম, লোগো, রং, কোন ঘর থাকবে, নির্দেশনা</div></div><span>›</span></a>
       <a class="card" href="#/stock" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:28px">🖨️</span><div class="grow"><b>সাধারণ OMR শিট প্রিন্ট</b><div class="mut">পরীক্ষার নাম ছাড়া শিট, একবারে অনেক কপি ছাপিয়ে যেকোনো পরীক্ষায় ব্যবহারের জন্য</div></div><span>›</span></a>
       ${S.pro ? `<a class="card" href="#/qsets" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:28px">📚</span><div class="grow"><b>প্রশ্নের সেট</b><div class="mut">প্রতি শিক্ষার্থীর আলাদা প্রশ্নপত্রের জন্য প্রশ্ন: নিজে লিখে বা ফাইল থেকে AI দিয়ে</div></div><span>›</span></a>
-      <div class="card"><h3>AI (Claude)</h3><p class="mut">ছবি/PDF/PPTX থেকে প্রশ্নের ছাঁচ বানাতে লাগে। <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a> এ অ্যাকাউন্ট খুলে Billing এ টাকা যোগ করে API key বানান, তারপর এখানে বসান। key শুধু এই ডিভাইসে থাকে, ফাইলগুলো এখান থেকে সরাসরি Claude এর কাছে যায়। প্রতি ব্যবহারে খরচ API অ্যাকাউন্ট থেকে কাটে। শেয়ার করা কম্পিউটারে key রাখবেন না।</p>
-      <label>API key</label><input id="g_key" type="password" autocomplete="off" value="${esc(S.aiKey || '')}" placeholder="sk-ant-...">
+      <div class="card"><h3>AI (Gemini বা Claude)</h3><p class="mut">ছবি/PDF/PPTX থেকে প্রশ্নের ছাঁচ বানাতে লাগে। <b>Gemini (ফ্রি):</b> <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> এ Google অ্যাকাউন্ট দিয়ে "Create API key" চাপুন, key টা (AIza… দিয়ে শুরু) এখানে বসান। ফ্রি সীমায় দিনে কয়েকবার ব্যবহার করা যায়। <b>Claude:</b> <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a> এর key (sk-ant-…) দিলেও চলবে। key দেখে অ্যাপ নিজেই বুঝে নেয় কোনটা। key শুধু এই ডিভাইসে থাকে, ফাইলগুলো এখান থেকে সরাসরি Google বা Claude এর কাছে যায়। শেয়ার করা কম্পিউটারে key রাখবেন না।${S.aiKey ? `<br><b>এখন চালু: ${QAI.isGemini(S.aiKey) ? 'Gemini' : 'Claude'}</b>` : ''}</p>
+      <label>API key</label><input id="g_key" type="password" autocomplete="off" value="${esc(S.aiKey || '')}" placeholder="AIza... বা sk-ant-...">
       <div class="row"><button class="btn2" id="g_ksave">key সেভ করুন</button>${S.aiKey ? '<button class="btnr" id="g_kdel">key মুছুন</button>' : ''}</div></div>` : ''}
       <div class="card"><h3>রেজাল্ট SMS</h3><p class="mut"># দিয়ে লেখা শব্দগুলো প্রতি শিক্ষার্থীর তথ্যে বদলে যাবে। ইংরেজিতে লিখলে সংখ্যাও ইংরেজিতে আসবে। নিচের শব্দে চাপ দিলে যে বক্সে কার্সর আছে সেখানে বসবে।</p>
       <label>১. স্ক্যানের পরপরই পাঠানোর মেসেজ (মেধাক্রম আর সর্বোচ্চ নম্বর ছাড়া, কারণ তখনো সবার খাতা দেখা হয়নি)</label>
@@ -1335,7 +1335,7 @@ ${absent.length ? `<div class="ab"><b>অনুপস্থিত (${bn(absent.l
       const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sec.value.trim().toUpperCase())))].map(b => b.toString(16).padStart(2, '0')).join('');
       if (h !== PRO_HASH) return toast('কোড মেলেনি', 3000); S.pro = true; await DB.setKV('settings', S); toast('বিশেষ ফিচার চালু হয়েছে'); go(); };
     if ($('g_lock')) $('g_lock').onclick = async () => { S.pro = false; await DB.setKV('settings', S); toast('বিশেষ ফিচার লুকানো হয়েছে'); go(); };
-    if ($('g_ksave')) $('g_ksave').onclick = async () => { const k = $('g_key').value.trim(); if (k && !/^sk-ant-/.test(k)) return toast('key সাধারণত sk-ant- দিয়ে শুরু হয়', 4000); S.aiKey = k; await DB.setKV('settings', S); toast('সেভ হয়েছে'); go(); };
+    if ($('g_ksave')) $('g_ksave').onclick = async () => { const k = $('g_key').value.trim(); if (k && !/^(sk-ant-|AIza)/.test(k)) return toast('Gemini key AIza… আর Claude key sk-ant-… দিয়ে শুরু হয়। পুরো key টা কপি করে দিন।', 4500); S.aiKey = k; await DB.setKV('settings', S); toast('সেভ হয়েছে'); go(); };
     if ($('g_kdel')) $('g_kdel').onclick = async () => { S.aiKey = ''; await DB.setKV('settings', S); toast('key মুছে ফেলা হয়েছে'); go(); };
     $('g_wipe').onclick = async () => { if (!confirm('এই ডিভাইসের সব ডেটা চিরতরে মুছে যাবে। নিশ্চিত?')) return; if (prompt('নিশ্চিত হলে "মুছুন" লিখুন') !== 'মুছুন') return toast('মোছা হয়নি');
       await SYNC.signOut().catch(() => {}); Object.keys(localStorage).filter(k => k.startsWith('omrSynced:')).forEach(k => localStorage.removeItem(k));
@@ -1381,7 +1381,7 @@ ${absent.length ? `<div class="ab"><b>অনুপস্থিত (${bn(absent.l
       <div><label>নতুন ছাঁচ</label><select id="a_mode"><option value="add">শেষে যোগ হবে</option><option value="replace">সব বদলে দেবে</option></select></div></div>
       <button class="big" id="a_run">AI দিয়ে ছাঁচ বানান</button>
       ${q.specs.length ? '<button class="btn2" id="a_conv" style="width:100%;margin-top:6px">এই সেটের লেখা প্রশ্নগুলো থেকে AI দিয়ে ছাঁচ বানান</button>' : ''}
-      <div id="a_msg"></div>${S.aiKey ? '' : '<p class="probs">আগে <a href="#/settings">সেটিংসে</a> Claude API key দিন।</p>'}</div>
+      <div id="a_msg"></div>${S.aiKey ? '' : '<p class="probs">আগে <a href="#/settings">সেটিংসে</a> AI key (Gemini ফ্রি, বা Claude) দিন।</p>'}</div>
       <div class="card"><h3>নিজে প্রশ্ন যোগ করুন</h3>
       <p class="mut">অনেক প্রশ্ন একসাথে পেস্ট করা যায়, এভাবে:<br>১. বলের একক কোনটি?<br>(ক) N (খ) J (গ) W (ঘ) Pa<br>উত্তর: ক</p>
       <textarea id="m_paste" rows="5"></textarea><button class="btn2" id="m_add">প্রশ্নগুলো যোগ করুন</button>
@@ -1396,7 +1396,7 @@ ${absent.length ? `<div class="ab"><b>অনুপস্থিত (${bn(absent.l
     showFiles();
     $('a_pick').onclick = () => { const i = $('anyfile'); i.multiple = true; i.accept = 'image/*,.pdf,.pptx,.docx,.txt,.md,.csv,.html'; i.onchange = () => { aiFiles.push(...i.files); i.value = ''; i.multiple = false; showFiles(); }; i.click(); };
     const runAI = async (opts, mode) => {
-      if (!S.aiKey) return toast('আগে সেটিংসে Claude API key দিন', 4000);
+      if (!S.aiKey) return toast('আগে সেটিংসে AI key (Gemini বা Claude) দিন', 4000);
       const btns = [$('a_run'), $('a_conv')].filter(Boolean); btns.forEach(b => b.disabled = true);
       const msg = t => $('a_msg').innerHTML = `<p class="mut">${esc(t)}</p>`;
       try {
@@ -1496,7 +1496,7 @@ ${absent.length ? `<div class="ab"><b>অনুপস্থিত (${bn(absent.l
       if (sp.kind === 'mcq') {
         $('t_addv').onclick = () => { read(); sp.variants.push({ stem: '', opts: ['', '', '', QGEN.NONE], answer: 0 }); render(); };
         main.querySelectorAll('[data-vd]').forEach(a => a.onclick = ev => { ev.preventDefault(); read(); sp.variants.splice(+a.dataset.vd, 1); render(); });
-        $('t_aiv').onclick = async () => { read(); if (!S.aiKey) return toast('আগে সেটিংসে Claude API key দিন', 4000);
+        $('t_aiv').onclick = async () => { read(); if (!S.aiKey) return toast('আগে সেটিংসে AI key (Gemini বা Claude) দিন', 4000);
           const v0 = sp.variants.find(v => v.stem.trim()); if (!v0) return toast('আগে অন্তত একটা প্রশ্ন লিখুন');
           $('t_aiv').disabled = true; const msg = t => $('t_msg').innerHTML = `<p class="mut">${esc(t)}</p>`;
           try { const r = await QAI.run({ key: S.aiKey, variants: Math.max(S.aiVariants || 6, sp.variants.length + 4), onStatus: msg, files: [],

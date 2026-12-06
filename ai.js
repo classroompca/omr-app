@@ -1,6 +1,7 @@
 // AI help for question templates: reads the teacher's material (images, PDF, PPTX, DOCX, text, links) and turns each
 // question into a template that the generator can vary per student. Calls the Claude API straight from this device
 // with the key saved in Settings; nothing goes through any other server.
+// Two providers, chosen by the key: a Google Gemini key (AIza…, free tier from aistudio.google.com) or a Claude key (sk-ant-…).
 (function () {
   'use strict';
   const MODEL = 'claude-opus-5-5';
@@ -73,9 +74,13 @@ Write in the same language as the source (usually Bengali). Formatting allowed i
 
 Set total_questions to the number of questions in the material (or the number the teacher asked for), and last_question to the last n you returned. Use notes for anything the teacher should check (in Bengali, short).`;
 
+  const isGemini = key => /^AIza/.test(String(key || '').trim());
   // runs the model over the material in parts of up to `per` questions until the whole set is done
-  async function run({ key, files, text, links, instruction, variants, onStatus, from }) {
-    if (!key) throw new Error('সেটিংসে Claude API key দিন');
+  async function run(o) {
+    if (!o.key) throw new Error('সেটিংসে AI key (Gemini বা Claude) দিন');
+    return isGemini(o.key) ? runGemini(o) : runClaude(o);
+  }
+  async function runClaude({ key, files, text, links, instruction, variants, onStatus, from }) {
     onStatus && onStatus('ফাইল পড়া হচ্ছে…');
     const blocks = [];
     for (const f of files || []) blocks.push(...await fileBlocks(f));
@@ -114,12 +119,93 @@ Set total_questions to the number of questions in the material (or the number th
     out.sort((a, b) => a.n - b.n);
     return { specs: out.map(tidy), notes, total };
   }
+  // ---------- Google Gemini ----------
+  const G_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-2.5-flash'];   // free-tier models, newest first
+  const G_URL = m => `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  // Claude-style content blocks -> Gemini parts
+  const toParts = blocks => blocks.map(b => b.type === 'text' ? { text: b.text }
+    : b.type === 'image' ? { inlineData: { mimeType: b.source.media_type, data: b.source.data } }
+    : b.type === 'document' ? { inlineData: { mimeType: 'application/pdf', data: b.source.data } } : null).filter(Boolean);
+  let gModel = null;
+  async function gCall(key, body, onStatus) {
+    const models = gModel ? [gModel] : G_MODELS;
+    for (let mi = 0; mi < models.length; mi++) {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        let r, j;
+        try { r = await fetch(G_URL(models[mi]), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); }
+        catch (e) { throw new Error('AI সার্ভারে পৌঁছানো গেল না, ইন্টারনেট দেখুন'); }
+        try { j = await r.json(); } catch (e) { j = {}; }
+        if (r.ok) { gModel = models[mi]; return j; }
+        const m = (j.error && j.error.message) || '', st = r.status;
+        if (st === 404 || (st === 400 && /model/i.test(m) && /not found|not supported|unknown/i.test(m))) break;   // try the next model
+        // a model or API version that does not take the JSON schema field: describe the shape in the instructions instead
+        if (st === 400 && body.generationConfig && body.generationConfig.responseJsonSchema && /schema|Unknown name|responseJsonSchema/i.test(m)) {
+          delete body.generationConfig.responseJsonSchema;
+          body.systemInstruction.parts.push({ text: 'Reply with one JSON object that follows this JSON Schema exactly:\n' + JSON.stringify(SCHEMA) });
+          attempt--; continue;
+        }
+        if (st === 429 || st === 503 || st === 500) {
+          if (st === 429 && /quota|limit: 0|per day|PerDay/i.test(m) && !/per minute|PerMinute/i.test(m) && attempt) throw new Error('Gemini-এর আজকের ফ্রি সীমা শেষ। কাল আবার চেষ্টা করুন, অথবা কম প্রশ্ন একবারে দিন।');
+          const d = (((j.error && j.error.details) || []).find(x => x.retryDelay) || {}).retryDelay;
+          const wait = Math.min(60, d ? parseFloat(d) : 15 * (attempt + 1));
+          onStatus && onStatus(`Gemini ব্যস্ত বা ফ্রি সীমায় পৌঁছেছে, ${Math.round(wait)} সেকেন্ড পরে আবার চেষ্টা করছে…`);
+          await sleep(wait * 1000); continue;
+        }
+        if (st === 400 && /API key not valid|API_KEY_INVALID/i.test(m) || st === 401 || st === 403 && /key/i.test(m)) throw new Error('Gemini API key ঠিক নেই। সেটিংসে আবার দিন।');
+        if (st === 403) throw new Error('Gemini এই key দিয়ে কাজ করতে দিচ্ছে না: ' + m);
+        if (st === 413 || /too large|exceeds/i.test(m)) throw new Error('ফাইল অনেক বড়, কয়েক ভাগে দিন।');
+        throw new Error('Gemini-তে সমস্যা: ' + (m || st));
+      }
+    }
+    throw new Error('Gemini-র কোনো মডেল পাওয়া গেল না। একটু পরে আবার চেষ্টা করুন।');
+  }
+  const gText = j => { const c = (j.candidates || [])[0] || {}; return { text: ((c.content || {}).parts || []).filter(p => p.text && !p.thought).map(p => p.text).join(''), finish: c.finishReason || '' }; };
+  async function runGemini({ key, files, text, links, instruction, variants, onStatus, from }) {
+    key = key.trim();
+    onStatus && onStatus('ফাইল পড়া হচ্ছে…');
+    const blocks = [];
+    for (const f of files || []) blocks.push(...await fileBlocks(f));
+    if (text && text.trim()) blocks.push({ type: 'text', text: `শিক্ষকের লেখা প্রশ্ন/লেখা:\n${text}` });
+    const urls = (links || '').split(/\s+/).filter(u => /^https?:\/\//.test(u));
+    if (!blocks.length && !urls.length) throw new Error('কোনো ফাইল, লেখা বা লিংক দেওয়া হয়নি');
+    const size = JSON.stringify(blocks).length; if (size > 18e6) throw new Error('Gemini-তে ফাইলগুলো মিলিয়ে ১৮ MB এর বেশি দেওয়া যায় না। কয়েক ভাগে দিন।');
+    // links: first let Gemini read the pages (URL context tool), then use that text like typed material
+    if (urls.length) {
+      onStatus && onStatus('লিংকের লেখা পড়া হচ্ছে…');
+      const j = await gCall(key, { contents: [{ role: 'user', parts: [{ text: `Read these web pages and copy out all question/lesson text from them exactly as written (same language, keep question numbers and options). Output only that text.\n${urls.join('\n')}` }] }], tools: [{ urlContext: {} }] }, onStatus);
+      const t = gText(j).text; if (!t.trim()) throw new Error('লিংকের লেখা পড়া গেল না। লেখাটা কপি করে পেস্ট করুন।');
+      blocks.push({ type: 'text', text: `লিংক থেকে পাওয়া লেখা:\n${t}` });
+    }
+    const parts = toParts(blocks), per = 20, out = [], notes = [];
+    let start = from || 1, total = null;
+    for (let guard = 0; guard < 40; guard++) {
+      const ask = `শিক্ষকের নির্দেশনা: ${instruction || '(নেই)'}\nধারণামূলক প্রশ্নে রূপ চাই: ${variants || 6}টি।\nএইবার শুধু প্রশ্ন ${start} থেকে ${start + per - 1} পর্যন্ত (যতগুলো আছে) ছাঁচ দিন। Reply with JSON only, matching the schema.`;
+      onStatus && onStatus(`Gemini প্রশ্ন ${start}${total ? ' / ' + total : ''} থেকে ছাঁচ বানাচ্ছে… (এক ভাগে ১-৩ মিনিট লাগতে পারে)`);
+      const j = await gCall(key, { systemInstruction: { parts: [{ text: SYSTEM }] }, contents: [{ role: 'user', parts: parts.concat({ text: ask }) }],
+        generationConfig: { responseMimeType: 'application/json', responseJsonSchema: SCHEMA, maxOutputTokens: 65536, temperature: 0.4 } }, onStatus);
+      if (j.promptFeedback && j.promptFeedback.blockReason) throw new Error('Gemini এই লেখা নিয়ে কাজ করতে রাজি হয়নি। অন্য ফাইল দিয়ে চেষ্টা করুন।');
+      const { text: txt, finish } = gText(j);
+      let data;
+      try { data = JSON.parse(txt.replace(/^```(?:json)?\s*|\s*```$/g, '')); }
+      catch (e) { throw new Error(finish === 'MAX_TOKENS' ? 'AI এর উত্তর অনেক বড় হয়ে কেটে গেছে। রূপের সংখ্যা কমিয়ে আবার চেষ্টা করুন।' : finish === 'SAFETY' ? 'Gemini এই লেখা নিয়ে কাজ করতে রাজি হয়নি।' : 'AI এর উত্তর পড়া গেল না, আবার চেষ্টা করুন।'); }
+      const got = (data.templates || []).filter(t => t && t.n >= start && (t.kind === 'mcq' ? (t.variants || []).length : t.stem));
+      out.push(...got); if (data.notes) notes.push(data.notes);
+      total = data.total_questions || total || 0;
+      const last = Math.max(data.last_question || 0, ...got.map(t => t.n), start - 1);
+      if (!got.length || last >= total) break;
+      start = last + 1;
+    }
+    out.sort((a, b) => a.n - b.n);
+    return { specs: out.map(tidy), notes, total };
+  }
+
   // drop the empty fields the fixed answer shape forces, so a template looks like one a teacher wrote
   function tidy(t) {
-    if (t.kind === 'mcq') return { kind: 'mcq', topic: t.topic, variants: (t.variants || []).map(v => ({ stem: v.stem, opts: v.opts.slice(0, 4), answer: v.answer })) };
-    return { kind: 'numeric', topic: t.topic, stem: t.stem, answer: t.answer, wrong: t.wrong || [], decimals: t.decimals, cond: t.cond || '',
+    if (t.kind === 'mcq') return { kind: 'mcq', topic: t.topic || '', variants: (t.variants || []).filter(v => v && v.stem && (v.opts || []).length >= 2).map(v => ({ stem: v.stem, opts: v.opts.slice(0, 4), answer: Math.max(0, Math.min(3, v.answer | 0)) })) };
+    return { kind: 'numeric', topic: t.topic || '', stem: t.stem, answer: t.answer, wrong: t.wrong || [], decimals: t.decimals || 0, cond: t.cond || '',
       unit: { ok: (t.unit || {}).ok || '', traps: (t.unit || {}).traps || [] },
-      vars: (t.vars || []).map(v => v.expr ? { name: v.name, expr: v.expr } : (v.list && v.list.length ? { name: v.name, list: v.list } : { name: v.name, min: v.min, max: v.max, step: v.step || 1 })) };
+      vars: (t.vars || []).filter(v => v && v.name).map(v => v.expr ? { name: v.name, expr: v.expr } : (v.list && v.list.length ? { name: v.name, list: v.list } : { name: v.name, min: v.min, max: v.max, step: v.step || 1 })) };
   }
   function apiError(e) {
     const st = e && e.status;
@@ -130,5 +216,5 @@ Set total_questions to the number of questions in the material (or the number th
     if (st >= 500) return 'AI সার্ভারে সমস্যা, একটু পরে আবার চেষ্টা করুন।';
     return 'AI তে সমস্যা: ' + ((e && e.message) || e);
   }
-  window.QAI = { run, MODEL };
+  window.QAI = { run, MODEL, isGemini, G_MODELS };
 })();
