@@ -1,4 +1,4 @@
-// Local database (IndexedDB) – everything stays on this device. Backup/restore as a JSON file.
+// Local database (IndexedDB): the working copy on this device. With an online account (sync.js) changes also go to the cloud.
 (function () {
   'use strict';
   const STORES = ['kv', 'batches', 'students', 'exams', 'results'];
@@ -27,16 +27,29 @@
     return out;
   }
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-  const DB = {
-    uid,
+  // raw = this device only; the public functions below also tell the sync (if signed in) about every change
+  const raw = {
     all: store => tx(store, 'readonly', s => req(s.getAll())),
     get: (store, id) => tx(store, 'readonly', s => req(s.get(id))),
     put: (store, v) => tx(store, 'readwrite', s => req(s.put(v))),
-    putMany: (store, list) => tx(store, 'readwrite', s => Promise.all(list.map(v => req(s.put(v))))),
     del: (store, id) => tx(store, 'readwrite', s => req(s.delete(id))),
+    getKV: k => tx('kv', 'readonly', s => req(s.get(k))),
+    setKV: (k, v) => tx('kv', 'readwrite', s => req(s.put(v, k))),
+    kvKeys: () => tx('kv', 'readonly', s => req(s.getAllKeys()))
+  };
+  const tell = op => { if (DB.hook) try { DB.hook(op); } catch (e) { console.error(e); } };
+  // people added with "view only" can't change anything
+  const guard = () => { if (DB.readOnly) { window.dispatchEvent(new Event('omr-readonly')); throw new Error('শুধু দেখার অনুমতি আছে'); } };
+  const DB = {
+    uid, raw, hook: null, readOnly: false,
+    all: raw.all,
+    get: raw.get,
+    put: async (store, v) => { guard(); const r = await raw.put(store, v); tell({ t: 'put', s: store, v }); return r; },
+    putMany: async (store, list) => { guard(); const r = await tx(store, 'readwrite', s => Promise.all(list.map(v => req(s.put(v))))); list.forEach(v => tell({ t: 'put', s: store, v })); return r; },
+    del: async (store, id) => { guard(); const r = await raw.del(store, id); tell({ t: 'del', s: store, id }); return r; },
     by: (store, index, val) => tx(store, 'readonly', s => req(s.index(index).getAll(val))),
     getKV: (k, def) => tx('kv', 'readonly', s => req(s.get(k))).then(v => v === undefined ? def : v),
-    setKV: (k, v) => tx('kv', 'readwrite', s => req(s.put(v, k))),
+    setKV: async (k, v) => { if (k !== 'settings') guard(); const r = await raw.setKV(k, v); if (!DB.readOnly) tell({ t: 'kv', k, v }); return r; },
     async exportAll() {
       const out = { app: 'omr-app', v: 1, at: new Date().toISOString() };
       for (const st of STORES) {
@@ -49,11 +62,14 @@
       }
       return out;
     },
-    async importAll(data) {
+    // restore a backup (local: true = only this device, used when wiping it)
+    async importAll(data, local) {
       if (!data || data.app !== 'omr-app') throw new Error('এটা এই অ্যাপের ব্যাকআপ ফাইল নয়');
+      if (!local) guard();
       for (const st of STORES) {
         await tx(st, 'readwrite', s => req(s.clear()));
-        if (st === 'kv') { for (const k in data.kv || {}) await DB.setKV(k, data.kv[k]); }
+        if (st === 'kv') { for (const k in data.kv || {}) await (local ? raw.setKV(k, data.kv[k]) : DB.setKV(k, data.kv[k])); }
+        else if (local) await Promise.all((data[st] || []).map(v => raw.put(st, v)));
         else await DB.putMany(st, data[st] || []);
       }
     }

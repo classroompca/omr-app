@@ -1,4 +1,4 @@
-// OMR checker app: exams, custom sheets, phone scanning, grading, results. All data stays on this device (IndexedDB).
+// OMR checker app: exams, custom sheets, phone scanning, grading, results. Data lives on the device (IndexedDB); with an online account it is also synced (sync.js).
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -1026,7 +1026,7 @@ ${absent.length ? `<div class="ab"><b>অনুপস্থিত (${bn(absent.l
     const cls = JSON.parse(JSON.stringify(I.classes || {}));
     const custom = JSON.parse(JSON.stringify(I.custom || {}));
     let logo = (S.inst || {}).logo || '';
-    main.innerHTML = `${first ? '<div class="card"><b>স্বাগতম!</b><div class="mut">শুরুতে আপনার প্রতিষ্ঠানের তথ্য দিন আর কোন কোন শ্রেণি ও বিষয় পড়ান সেটা বেছে নিন। পরীক্ষা বানানোর সময় এখান থেকেই শ্রেণি আর বিষয় আসবে। পরে সেটিংস থেকে বদলানো যাবে।</div></div>' : ''}
+    main.innerHTML = `${first && SYNC.configured() ? `<div class="card" style="background:#eef6ff"><b>আগে থেকে অ্যাকাউন্ট আছে, বা কেউ আপনাকে যুক্ত করেছে?</b><div class="mut">লগইন করলে আপনার প্রতিষ্ঠানের সব ডেটা এই ডিভাইসে চলে আসবে, নতুন করে নিবন্ধন লাগবে না।</div><button class="btn" id="i_login" style="margin-top:8px">🔐 Google দিয়ে লগইন করুন</button></div>` : ''}${first ? '<div class="card"><b>স্বাগতম!</b><div class="mut">শুরুতে আপনার প্রতিষ্ঠানের তথ্য দিন আর কোন কোন শ্রেণি ও বিষয় পড়ান সেটা বেছে নিন। পরীক্ষা বানানোর সময় এখান থেকেই শ্রেণি আর বিষয় আসবে। পরে সেটিংস থেকে বদলানো যাবে।</div></div>' : ''}
       <div class="card"><h3>প্রতিষ্ঠানের তথ্য</h3>
       <label>প্রতিষ্ঠানের নাম *</label><input id="i_name" value="${esc(I.name)}" placeholder="যেমন: আনন্দ কোচিং সেন্টার">
       <div class="row"><div><label>ধরন</label><select id="i_type">${['কোচিং সেন্টার', 'স্কুল', 'কলেজ', 'মাদ্রাসা', 'প্রাইভেট শিক্ষক', 'অন্যান্য'].map(t => `<option ${t === I.type ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
@@ -1039,6 +1039,7 @@ ${absent.length ? `<div class="ab"><b>অনুপস্থিত (${bn(absent.l
       <div class="card"><h3>কোন শ্রেণি পড়ান?</h3><p class="mut">শ্রেণিতে টিক দিলে নিচে সেই শ্রেণির বিষয়গুলো আসবে। যে বিষয়গুলো পড়ান সেগুলো বেছে নিন, তালিকায় না থাকলে নিজে যোগ করুন।</p>
       <div class="row" id="i_cls" style="flex-wrap:wrap"></div></div><div id="i_subj"></div>
       <button class="big" id="i_save">${first ? 'নিবন্ধন সম্পন্ন করুন' : 'সেভ করুন'}</button>`;
+    if ($('i_login')) $('i_login').onclick = () => cloudLogin();
     const drawLogo = () => { $('i_logoprev').innerHTML = logo ? `<img src="${logo}" style="width:48px;height:48px;object-fit:contain;border-radius:50%">` : ''; $('i_nologo').style.display = logo ? '' : 'none'; };
     const draw = () => {
       $('i_cls').innerHTML = CLASSES.map(([k, n]) => `<label class="chk" style="flex:0 0 auto;color:inherit;font-size:15px;border:1px solid #ccd;border-radius:10px;padding:6px 10px;margin:0"><input type="checkbox" data-c="${k}" ${cls[k] ? 'checked' : ''}> ${n}</label>`).join('');
@@ -1069,15 +1070,81 @@ ${absent.length ? `<div class="ab"><b>অনুপস্থিত (${bn(absent.l
       const empty = Object.keys(cls).filter(k => !cls[k].length); if (empty.length) return toast(`${empty.map(clsName).join(', ')}: অন্তত একটা বিষয় বেছে নিন`, 4000);
       const old = S.inst;
       S.inst = n; n.created = (old && old.created) || Date.now();
-      await DB.setKV('settings', S); toast('সেভ হয়েছে');
+      await DB.setKV('settings', S); toast('সেভ হয়েছে'); SYNC.rename(n.name).catch(() => {});
       location.hash = first ? '#/' : '#/settings';
     };
   });
 
   // ---------- settings ----------
+  // ---------- online account: same data on every device, people added by the owner ----------
+  const ROLE = { owner: 'মালিক', editor: 'সব কাজ করতে পারবে', viewer: 'শুধু দেখতে পারবে' };
+  async function cloudLogin() {
+    if (!SYNC.configured()) return toast('অনলাইন অ্যাকাউন্ট এখনো চালু হয়নি', 4000);
+    if (!navigator.onLine) return toast('ইন্টারনেট সংযোগ নেই');
+    try { await SYNC.signIn(); } catch (e) { toast('লগইন হয়নি: ' + (e.code || e.message), 5000); }
+  }
+  function cloudCard(box) {
+    if (!box) return;
+    const C = SYNC.state;
+    if (!SYNC.configured()) { box.innerHTML = ''; return; }
+    if (!C.user) {
+      box.innerHTML = `<div class="card" style="background:#eef6ff"><h3>☁️ অনলাইন অ্যাকাউন্ট</h3><p class="mut">লগইন করলে আপনার সব পরীক্ষা, ছাত্র আর রেজাল্ট অনলাইনে থাকবে। ফোন, ল্যাপটপ যেখানেই লগইন করবেন একই ডেটা পাবেন, একটায় বদলালে অন্যটায় নিজে থেকে চলে আসবে। শিক্ষক বা সহকারীদেরও যুক্ত করতে পারবেন। ইন্টারনেট না থাকলেও অ্যাপ চলবে, পরে সংযোগ পেলে মিলিয়ে নেবে।</p>
+        <button class="btn" id="c_login">🔐 Google দিয়ে লগইন করুন</button></div>`;
+      $('c_login').onclick = cloudLogin; return;
+    }
+    const o = C.org || {}, owner = C.role === 'owner', mem = Object.entries(o.members || {}), inv = o.invites || [];
+    const stat = C.status === 'ok' ? `✅ সব মিলানো আছে${C.last ? ' · ' + new Date(C.last).toLocaleTimeString('bn-BD', { hour: 'numeric', minute: '2-digit' }) : ''}` : C.status === 'connecting' ? '⏳ মিলানো হচ্ছে…' : C.status === 'error' ? '⚠️ সমস্যা: ' + esc(C.err) : '';
+    box.innerHTML = `<div class="card" style="background:#eef6ff"><h3>☁️ অনলাইন অ্যাকাউন্ট</h3>
+      <div><b>${esc(C.user.email)}</b> <span class="pill">${ROLE[C.role] || ''}</span></div>
+      <div class="mut">${esc(o.name || '')} · ${navigator.onLine ? stat : 'ইন্টারনেট নেই, সংযোগ পেলে মিলিয়ে নেবে'}</div>
+      <p class="mut" style="margin:6px 0">স্ক্যান করা খাতার ছবি শুধু যে ডিভাইসে স্ক্যান হয়েছে সেখানেই থাকে। SMS আর AI এর key প্রতিটি ডিভাইসে আলাদা করে বসাতে হয়।</p>
+      ${owner ? `<h3 style="margin-top:12px">যুক্ত মানুষ</h3><p class="mut">যাকে যুক্ত করবেন তার Gmail দিন। সে এই অ্যাপে সেই Gmail দিয়ে লগইন করলেই আপনার প্রতিষ্ঠানের সব কাজ দেখতে পাবে।</p>
+        ${mem.filter(([u]) => u !== C.user.uid).map(([u, m]) => `<div class="item" style="padding:6px 0"><span class="grow">${esc(m.name || m.email)}<div class="mut">${esc(m.email)}</div></span><select data-role="${u}" style="width:auto">${['editor', 'viewer'].map(r => `<option value="${r}" ${m.role === r ? 'selected' : ''}>${ROLE[r]}</option>`).join('')}</select><button class="btnr" data-rm="${u}" style="flex:0 0 auto">বাদ</button></div>`).join('')}
+        ${inv.map(e => `<div class="item" style="padding:6px 0"><span class="grow">${esc(e)}<div class="mut">এখনো লগইন করেননি · ${ROLE[(o.inviteRoles || {})[e]] || ''}</div></span><button class="btnr" data-rm="${esc(e)}" style="flex:0 0 auto">বাদ</button></div>`).join('')}
+        ${!mem.filter(([u]) => u !== C.user.uid).length && !inv.length ? '<p class="mut">এখনো কাউকে যুক্ত করা হয়নি।</p>' : ''}
+        <div class="row"><div><label>Gmail</label><input id="c_email" type="email" autocomplete="off" placeholder="teacher@gmail.com"></div><div><label>অনুমতি</label><select id="c_role"><option value="viewer">${ROLE.viewer}</option><option value="editor">${ROLE.editor}</option></select></div></div>
+        <button class="btn2" id="c_add" style="margin-top:8px">যুক্ত করুন</button>` : `<p class="mut">আপনি এই প্রতিষ্ঠানের সাথে যুক্ত আছেন।${C.role === 'viewer' ? ' আপনি শুধু দেখতে পারবেন, কিছু বদলাতে পারবেন না।' : ''}</p>`}
+      <div class="row" style="margin-top:10px"><button class="btn2" id="c_out">লগআউট</button></div></div>`;
+    $('c_out').onclick = async () => { if (!confirm('লগআউট করবেন? এই ডিভাইসে ডেটা থেকে যাবে, কিন্তু আর অনলাইনের সাথে মিলবে না।')) return; await SYNC.signOut(); toast('লগআউট হয়েছে'); };
+    if (!owner) return;
+    $('c_add').onclick = async () => { try { await SYNC.invite($('c_email').value, $('c_role').value); toast('যুক্ত করা হয়েছে। এখন সে এই Gmail দিয়ে লগইন করলেই হবে।', 4500); } catch (e) { toast(e.message, 4000); } };
+    box.querySelectorAll('[data-role]').forEach(x => x.onchange = () => SYNC.setRole(x.dataset.role, x.value).then(() => toast('অনুমতি বদলানো হয়েছে')).catch(e => toast(e.message, 4000)));
+    box.querySelectorAll('[data-rm]').forEach(x => x.onclick = async () => { if (!confirm('বাদ দেবেন? সে আর আপনার প্রতিষ্ঠানের ডেটা দেখতে পারবে না।')) return; try { await SYNC.remove(x.dataset.rm); toast('বাদ দেওয়া হয়েছে'); } catch (e) { toast(e.message, 4000); } });
+  }
+  // header cloud mark
+  function syncDot() {
+    let d = $('syncdot'); if (!d) { d = document.createElement('a'); d.id = 'syncdot'; d.href = '#/settings'; d.style.cssText = 'margin-left:auto;font-size:16px;text-decoration:none;color:#fff;opacity:.9'; document.querySelector('header').appendChild(d); }
+    const C = SYNC.state; d.textContent = !C.user ? '' : !navigator.onLine ? '☁️✕' : C.status === 'ok' ? '☁️' : C.status === 'error' ? '☁️⚠' : '☁️…';
+    d.title = C.user ? C.user.email : '';
+  }
+  // something changed on another device: refresh the screen, unless the teacher is in the middle of something
+  let pendingRefresh = false;
+  const busy = () => { const a = document.activeElement; return (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) || document.querySelector('video') || /\/scan$|\/edit$|exam-new|\/register|\/design|\/qset|\/sms$/.test(location.hash); };
+  const refresh = () => { clearTimeout(refresh.t); refresh.t = setTimeout(() => { if (busy()) { pendingRefresh = true; return; } pendingRefresh = false; go(); }, 400); };
+  window.addEventListener('hashchange', () => { pendingRefresh = false; });
+  document.addEventListener('focusout', () => { if (pendingRefresh) refresh(); });
+  window.addEventListener('omr-readonly', () => toast('আপনার শুধু দেখার অনুমতি আছে, কিছু বদলানো যাবে না', 4000));
+  window.addEventListener('online', syncDot); window.addEventListener('offline', syncDot);
+  async function startSync() {
+    SYNC.on(async (what) => {
+      syncDot();
+      if (/^(loaded|changed):kv/.test(what)) {
+        const had = !!S.inst; S = Object.assign({}, DEF, await DB.getKV('settings', {}));
+        if (!had && S.inst) { location.hash = '#/'; return go(); }
+      }
+      if (/^(loaded|changed):/.test(what)) { if (!/register|settings/.test(location.hash)) refresh(); return; }
+      if (['auth', 'org', 'error', 'removed'].includes(what) && /settings/.test(location.hash)) cloudCard($('g_cloud'));
+      if (what === 'removed') toast('আপনাকে প্রতিষ্ঠান থেকে বাদ দেওয়া হয়েছে', 5000);
+    });
+    await SYNC.init({
+      mergeLocal: async () => confirm('এই ডিভাইসে আগের কিছু ডেটা আছে। এগুলো আপনার অনলাইন অ্যাকাউন্টের ডেটার সাথে যোগ করবেন?\n\nঠিক আছে = যোগ হবে\nবাতিল = এই ডিভাইসে শুধু অনলাইনের ডেটা থাকবে (আগের ডেটার একটা ব্যাকআপ ফাইল নামানো হবে)'),
+      beforeReplace: async () => { const d = await DB.exportAll(); download(new Blob([JSON.stringify(d)], { type: 'application/json' }), `omr-backup-before-login-${new Date().toISOString().slice(0, 10)}.json`); }
+    }).catch(e => console.error(e));
+  }
+
   route(/^\/settings$/, async () => {
     head('সেটিংস');
-    main.innerHTML = `<a class="card" href="#/register" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:28px">🏫</span><div class="grow"><b>${esc((S.inst || {}).name || 'প্রতিষ্ঠানের তথ্য')}</b><div class="mut">প্রতিষ্ঠানের তথ্য, শ্রেণি আর বিষয়: ${esc(Object.keys(instClasses()).map(clsName).join(', ') || 'কিছু বাছা হয়নি')}</div></div><span>›</span></a>
+    main.innerHTML = `<div id="g_cloud"></div><a class="card" href="#/register" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:28px">🏫</span><div class="grow"><b>${esc((S.inst || {}).name || 'প্রতিষ্ঠানের তথ্য')}</b><div class="mut">প্রতিষ্ঠানের তথ্য, শ্রেণি আর বিষয়: ${esc(Object.keys(instClasses()).map(clsName).join(', ') || 'কিছু বাছা হয়নি')}</div></div><span>›</span></a>
       <a class="card" href="#/design" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:28px">🎨</span><div class="grow"><b>OMR শিট ডিজাইন</b><div class="mut">কোচিংয়ের নাম, লোগো, রং, কোন ঘর থাকবে, নির্দেশনা</div></div><span>›</span></a>
       <a class="card" href="#/stock" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:28px">🖨️</span><div class="grow"><b>সাধারণ OMR শিট প্রিন্ট</b><div class="mut">পরীক্ষার নাম ছাড়া শিট, একবারে অনেক কপি ছাপিয়ে যেকোনো পরীক্ষায় ব্যবহারের জন্য</div></div><span>›</span></a>
       ${S.pro ? `<a class="card" href="#/qsets" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:28px">📚</span><div class="grow"><b>প্রশ্নের সেট</b><div class="mut">প্রতি ছাত্রের আলাদা প্রশ্নপত্রের জন্য প্রশ্ন: নিজে লিখে বা ফাইল থেকে AI দিয়ে</div></div><span>›</span></a>
@@ -1114,6 +1181,7 @@ ${absent.length ? `<div class="ab"><b>অনুপস্থিত (${bn(absent.l
       <p class="mut" style="text-align:center">ফোনে অ্যাপের মতো রাখতে: ব্রাউজারের মেনু থেকে "Add to Home screen"।</p>
       <details class="card"><summary class="mut">বিশেষ ফিচার</summary>${S.pro ? '<p>প্রশ্নের সেট ও AI চালু আছে।</p><button class="btn2" id="g_lock">লুকিয়ে ফেলুন</button>'
         : '<label>কোড</label><input id="g_code" autocomplete="off"><button class="btn2" id="g_unlock" style="margin-top:6px">চালু করুন</button>'}</details>`;
+    cloudCard($('g_cloud'));
     $('g_save').onclick = async () => {
       Object.assign(S, { codeDigits: Math.min(4, Math.max(0, +$('g_cd').value || 0)), nQ: +$('g_nQ').value || 30, nOpt: Math.min(6, Math.max(2, +$('g_nOpt').value || 4)), rollDigits: Math.min(10, Math.max(1, +$('g_roll').value || 6)),
         nSets: Math.min(6, Math.max(0, +$('g_sets').value || 0)), mark: +$('g_mark').value || 1, neg: Math.abs(+$('g_neg').value || 0), lang: $('g_lang').value,
@@ -1144,7 +1212,8 @@ ${absent.length ? `<div class="ab"><b>অনুপস্থিত (${bn(absent.l
     if ($('g_ksave')) $('g_ksave').onclick = async () => { const k = $('g_key').value.trim(); if (k && !/^sk-ant-/.test(k)) return toast('key সাধারণত sk-ant- দিয়ে শুরু হয়', 4000); S.aiKey = k; await DB.setKV('settings', S); toast('সেভ হয়েছে'); go(); };
     if ($('g_kdel')) $('g_kdel').onclick = async () => { S.aiKey = ''; await DB.setKV('settings', S); toast('key মুছে ফেলা হয়েছে'); go(); };
     $('g_wipe').onclick = async () => { if (!confirm('এই ডিভাইসের সব ডেটা চিরতরে মুছে যাবে। নিশ্চিত?')) return; if (prompt('নিশ্চিত হলে "মুছুন" লিখুন') !== 'মুছুন') return toast('মোছা হয়নি');
-      await DB.importAll({ app: 'omr-app' }); S = Object.assign({}, DEF); location.hash = '#/register'; location.reload(); };
+      await SYNC.signOut().catch(() => {}); Object.keys(localStorage).filter(k => k.startsWith('omrSynced:')).forEach(k => localStorage.removeItem(k));
+      await DB.importAll({ app: 'omr-app' }, true); S = Object.assign({}, DEF); location.hash = '#/register'; location.reload(); };
     $('g_exp').onclick = async () => { const d = await DB.exportAll(); download(new Blob([JSON.stringify(d)], { type: 'application/json' }), `omr-backup-${new Date().toISOString().slice(0, 10)}.json`); };
     $('g_imp').onclick = () => { const i = $('anyfile'); i.accept = '.json,application/json'; i.onchange = async () => { const f = i.files[0]; i.value = ''; if (!f) return;
       try { const d = JSON.parse(await f.text()); if (!confirm('এখনকার সব ডাটা মুছে ব্যাকআপের ডাটা বসবে। নিশ্চিত?')) return; await DB.importAll(d); S = Object.assign({}, DEF, await DB.getKV('settings', {})); toast('ফেরত আনা হয়েছে'); location.hash = '#/'; }
@@ -1413,6 +1482,7 @@ ${absent.length ? `<div class="ab"><b>অনুপস্থিত (${bn(absent.l
     if (S.design && S.design.instructions) S.design.instructions = S.design.instructions.replace(/করো(?=[।,\s]|$)/g, 'করুন').replace(/করবে না/g, 'করবেন না').replace(/দেবে না/g, 'দেবেন না');
     if (!S.design) { S.design = Object.assign({}, SHEET.DEFAULT_DESIGN, S.org ? { title: S.org } : {}, S.logo ? { logo: S.logo } : {}, S.color === 'gray' ? { color: 'gray' } : {}); }
     go();
+    startSync();
     if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   })();
   window.APP = { grade };
