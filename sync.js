@@ -5,7 +5,7 @@
   'use strict';
   const VER = '11.10.0', CDN = `https://www.gstatic.com/firebasejs/${VER}/`;
   // public web config of the Firebase project (not a secret; access is controlled by the security rules)
-  const CONFIG = null;
+  const CONFIG = { apiKey: "AIzaSyCK2fceGCVmd_H279wSDldG3dJCZ2sL62A", authDomain: "omr-checker-463a7.firebaseapp.com", projectId: "omr-checker-463a7", storageBucket: "omr-checker-463a7.firebasestorage.app", messagingSenderId: "309390770657", appId: "1:309390770657:web:45bc9df2685ca6fda6d2a0" };
   const STORES = ['exams', 'results', 'students', 'batches', 'kv'];
   // settings that stay on each device: API keys, the owner-code unlock
   const LOCAL_ONLY = ['aiKey', 'bsKey', 'bsSender', 'pro'];
