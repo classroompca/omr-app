@@ -162,6 +162,8 @@
       <label>রেজাল্ট SMS-এ পরীক্ষার শিরোনাম (#exam_title)</label><input id="f_smst" value="${esc(ex.smsTitle || '')}" placeholder="যেমন: Model Test result of Physics CQ Exam">
       <label>ব্যাচ</label><select id="f_batch"></select>
       </div><div class="card"><h3>OMR শিট</h3>${locked ? '<div class="probs">এই পরীক্ষার খাতা স্ক্যান হয়ে গেছে, তাই শিটের মাপ আর বদলানো যাবে না।</div>' : ''}
+      <label><b>শিটের ধরন</b></label><select id="f_mob"><option value="0" ${ex.mobile ? '' : 'selected'}>সাধারণ শিট</option><option value="1" ${ex.mobile ? 'selected' : ''}>মোবাইল নম্বরসহ শিট (শিক্ষার্থী মোবাইল নম্বর বৃত্তে ভরাট করবে)</option></select>
+      <p class="mut" style="margin-top:2px">যে ধরনের শিট ছাপিয়ে পরীক্ষা নেবেন সেটাই বাছুন। আগে ছাপানো শিট হলে "সাধারণ শিট"।</p>
       <div class="row"><div><label>প্রশ্ন সংখ্যা (১–৩০০)</label><input id="f_nQ" type="number" min="1" max="300" value="${ex.nQ}"></div>
       <div><label>OMR শিটে প্রশ্নের ঘর</label><input id="f_sheetQ" type="number" min="1" max="300" value="${ex.sheetQ > ex.nQ ? ex.sheetQ : ''}" placeholder="প্রশ্ন সংখ্যার সমান"></div></div>
       <p class="mut" style="margin-top:2px">আগে থেকে ছাপানো বড় শিট (যেমন ১০০ প্রশ্নের) দিয়ে ছোট পরীক্ষা (যেমন ৬০ প্রশ্ন) নিতে চাইলে এখানে শিটের মাপ (১০০) লিখুন। শুধু ১ থেকে প্রশ্ন সংখ্যা পর্যন্ত নম্বর গোনা হবে, বাকি ঘর খালি থাকলেও কোনো সমস্যা নেই। রোলের ঘর, অপশন, সেট আর কোডের ঘর ছাপানো শিটের সাথে মিলতে হবে।</p>
@@ -171,8 +173,6 @@
       <div><label>সেট (প্রশ্নের সেট কোড)</label><select id="f_sets">${[0, 2, 3, 4, 5, 6].map(n => `<option value="${n}" ${n === ex.sets.length ? 'selected' : ''}>${n ? n + 'টি সেট' : 'সেট নেই'}</option>`).join('')}</select></div></div>
       <div class="row"><div><label>OMR শিটে সেটের ঘর</label><select id="f_ssets"><option value="0">পরীক্ষার সেটের সমান</option>${[2, 3, 4, 5, 6].map(n => `<option value="${n}" ${n === (ex.sheetSets || 0) ? 'selected' : ''}>${n}টি সেটের ঘর</option>`).join('')}</select></div><div></div></div>
       <p class="mut" style="margin-top:2px">সব পরীক্ষার জন্য একই শিট ছাপিয়ে রাখতে চাইলে বেশি সেটের ঘর (যেমন ৪টি) রাখুন। পরীক্ষায় সেট না থাকলে সেটের ঘর বাদ দিয়ে পড়া হবে; ২টি সেট থাকলে শুধু প্রথম ২টি গণ্য হবে।</p>
-      <label>শিটের ধরন</label><select id="f_mob"><option value="0" ${ex.mobile ? '' : 'selected'}>সাধারণ শিট</option><option value="1" ${ex.mobile ? 'selected' : ''}>মোবাইল নম্বরসহ শিট (শিক্ষার্থী মোবাইল নম্বর বৃত্তে ভরাট করবে)</option></select>
-      <p class="mut" style="margin-top:2px">যে ধরনের শিট ছাপিয়ে পরীক্ষা নেবেন সেটাই বাছুন। আগে ছাপানো শিট হলে "সাধারণ শিট"।</p>
       <div class="row"><div><label>অপশনের অক্ষর</label><select id="f_lang"><option value="bn" ${ex.lang === 'bn' ? 'selected' : ''}>ক খ গ ঘ</option><option value="en" ${ex.lang === 'en' ? 'selected' : ''}>A B C D</option></select></div>
       </div>
       <div class="row"><div><label>${esc(design().codeLabel || 'কোড')} এর ঘর (০ = নেই)</label><select id="f_cd">${[0, 1, 2, 3, 4].map(n => `<option ${n === (ex.codeDigits || 0) ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
