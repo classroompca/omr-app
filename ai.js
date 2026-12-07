@@ -129,7 +129,7 @@ Set total_questions to the number of questions in the material (or the number th
     : b.type === 'image' ? { inlineData: { mimeType: b.source.media_type, data: b.source.data } }
     : b.type === 'document' ? { inlineData: { mimeType: 'application/pdf', data: b.source.data } } : null).filter(Boolean);
   let gModel = null;
-  async function gCall(key, body, onStatus) {
+  async function gCall(key, body, onStatus, schema) {
     const models = gModel ? [gModel] : G_MODELS;
     for (let mi = 0; mi < models.length; mi++) {
       for (let attempt = 0; attempt < 4; attempt++) {
@@ -143,7 +143,7 @@ Set total_questions to the number of questions in the material (or the number th
         // a model or API version that does not take the JSON schema field: describe the shape in the instructions instead
         if (st === 400 && body.generationConfig && body.generationConfig.responseJsonSchema && /schema|Unknown name|responseJsonSchema/i.test(m)) {
           delete body.generationConfig.responseJsonSchema;
-          body.systemInstruction.parts.push({ text: 'Reply with one JSON object that follows this JSON Schema exactly:\n' + JSON.stringify(SCHEMA) });
+          body.systemInstruction.parts.push({ text: 'Reply with one JSON object that follows this JSON Schema exactly:\n' + JSON.stringify(schema || SCHEMA) });
           attempt--; continue;
         }
         if (st === 429 || st === 503 || st === 500) {
@@ -217,5 +217,18 @@ Set total_questions to the number of questions in the material (or the number th
     if (st >= 500) return 'AI সার্ভারে সমস্যা, একটু পরে আবার চেষ্টা করুন।';
     return 'AI তে সমস্যা: ' + ((e && e.message) || e);
   }
-  window.QAI = { run, MODEL, isGemini, G_MODELS };
+  // handwritten name on a scanned sheet: read it and say if it is the student of that roll (or which student it is)
+  const NSCHEMA = { type: 'object', properties: { written: { type: 'string' }, blank: { type: 'boolean' }, same: { type: 'boolean' }, roll: { type: 'string' }, mobile: { type: 'string' } }, required: ['written', 'blank', 'same', 'roll', 'mobile'] };
+  async function readName({ key, image, expected, students }) {
+    key = String(key || '').trim();
+    if (!isGemini(key)) throw new Error('নাম মেলানো এখন শুধু Gemini key দিয়ে হয়');
+    const list = (students || []).map(s => `${s.roll}: ${s.name}`).join('\n');
+    const body = { systemInstruction: { parts: [{ text: 'You read handwriting in a cropped photo of the write-in boxes at the top of an OMR answer sheet from Bangladesh. Each box has a printed label such as "নাম:" (name), "শ্রেণি / ব্যাচ:", "তারিখ:", "মোবাইল:" (mobile), "স্বাক্ষর:"; the labels are not part of what was written. Put the handwritten name from the "নাম" box in "written" exactly as you read it, in Bangla or English as written (empty and blank=true if nothing is written). Put the handwritten phone number from the "মোবাইল" box in "mobile" as English digits only (empty if there is no such box or nothing is written). Set "same" true when the writing is plausibly the expected student: allow spelling mistakes, Bangla/English transliteration, nicknames, only the first or last name, or parts missing. When there is no expected student, set same false. When it is not the same, put in "roll" the roll of the student in the list whose name clearly matches the writing, else an empty string. Reply with JSON only.' }] },
+      contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: image.split(',')[1] } }, { text: `Expected student: ${expected || '(no student has this roll in our list)'}\nAll students of this exam (roll: name):\n${list}` }] }],
+      generationConfig: { responseMimeType: 'application/json', responseJsonSchema: NSCHEMA, temperature: 0, maxOutputTokens: 4096 } };
+    const t = gText(await gCall(key, body, null, NSCHEMA)).text;
+    const j = JSON.parse((t.match(/\{[\s\S]*\}/) || ['{}'])[0]);
+    return { written: String(j.written || '').trim(), blank: !!j.blank || !String(j.written || '').trim(), same: !!j.same, roll: String(j.roll || '').trim(), mobile: String(j.mobile || '').replace(/[^\d+]/g, '') };
+  }
+  window.QAI = { run, MODEL, isGemini, G_MODELS, readName };
 })();

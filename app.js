@@ -18,7 +18,7 @@
   const keyOf = (exam, set, roll) => exam.perStudent ? ((exam.pkeys || {})[normRoll(roll)] || []) : ((exam.keys || {})[set || 0] || []);
   // per set: { questionIndex: { m: marks, who: 'all' | 'answered' } } (not for per-student papers)
   const bonusOf = (exam, set) => exam.perStudent ? {} : ((exam.bonus || {})[set || 0] || {});
-  function grade(exam, answers, set, roll) {
+  function grade(exam, answers, set, roll, zero) {
     const key = keyOf(exam, set, roll);
     let c = 0, w = 0, b = 0, inv = 0, nKey = 0, bonus = 0, nb = 0;
     const B = bonusOf(exam, set);
@@ -31,7 +31,7 @@
       else if (a < -1) { inv++; if (exam.invalidWrong) w++; else b++; }
       else w++;
     });
-    const score = Math.round((c * exam.mark - w * exam.neg + bonus) * 100) / 100;
+    const score = zero ? 0 : Math.round((c * exam.mark - w * exam.neg + bonus) * 100) / 100;
     return { correct: c, wrong: w, blank: b, invalid: inv, nKey, bonus: Math.round(bonus * 100) / 100, nBonus: nb, score, full: Math.round(nKey * exam.mark * 100) / 100 };
   }
   const setName = (exam, i) => exam.sets.length ? exam.sets[i] : '';
@@ -63,6 +63,13 @@
     'ADM': ['মেডিকেল', 'ইঞ্জিনিয়ারিং', 'বিশ্ববিদ্যালয় ক ইউনিট', 'বিশ্ববিদ্যালয় খ ইউনিট', 'বিশ্ববিদ্যালয় গ ইউনিট', 'পদার্থবিজ্ঞান', 'রসায়ন', 'জীববিজ্ঞান', 'গণিত', 'বাংলা', 'ইংরেজি', 'সাধারণ জ্ঞান']
   };
   SUBJ['10'] = SUBJ['9'];
+  // board subject codes (SSC / HSC); a code the teacher types once for a subject is remembered in S.subjCodes and wins
+  const BCODE = {
+    SSC: { 'বাংলা': '101', 'ইংরেজি': '107', 'গণিত': '109', 'উচ্চতর গণিত': '126', 'পদার্থবিজ্ঞান': '136', 'রসায়ন': '137', 'জীববিজ্ঞান': '138', 'তথ্য ও যোগাযোগ প্রযুক্তি': '154', 'বাংলাদেশ ও বিশ্বপরিচয়': '150', 'হিসাববিজ্ঞান': '146', 'ব্যবসায় উদ্যোগ': '143', 'ফিন্যান্স ও ব্যাংকিং': '152', 'ভূগোল': '110', 'ইতিহাস': '153', 'পৌরনীতি': '140', 'অর্থনীতি': '141', 'ধর্ম': '111', 'বিজ্ঞান': '127' },
+    HSC: { 'বাংলা': '101', 'ইংরেজি': '107', 'পদার্থবিজ্ঞান ১ম পত্র': '174', 'পদার্থবিজ্ঞান ২য় পত্র': '175', 'রসায়ন ১ম পত্র': '176', 'রসায়ন ২য় পত্র': '177', 'উচ্চতর গণিত ১ম পত্র': '265', 'উচ্চতর গণিত ২য় পত্র': '266', 'জীববিজ্ঞান ১ম পত্র': '178', 'জীববিজ্ঞান ২য় পত্র': '179', 'তথ্য ও যোগাযোগ প্রযুক্তি': '275', 'হিসাববিজ্ঞান': '253', 'ব্যবসায় সংগঠন ও ব্যবস্থাপনা': '277', 'ফিন্যান্স': '292', 'অর্থনীতি': '109', 'পৌরনীতি': '269', 'ইতিহাস': '304', 'ভূগোল': '125' }
+  };
+  const subjCode = (cls, sub) => { if (!sub) return ''; const own = (S.subjCodes || {})[cls + '|' + sub]; if (own) return own;
+    const g = cls === '9' || cls === '10' ? 'SSC' : cls === 'HSC' ? 'HSC' : ''; return g ? BCODE[g][sub] || '' : ''; };
   const instClasses = () => ((S.inst || {}).classes) || {};
   const examLine = exam => [exam.name, exam.cls ? clsName(exam.cls) : '', exam.subject, exam.examCode].filter(Boolean).join(' · ');
   const toEn = v => String(v == null ? '' : v).replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d)).trim();
@@ -130,7 +137,7 @@
     const results = isNew ? [] : await DB.by('results', 'exam', ex.id);
     const locked = results.length > 0;
     ex = ex || { name: '', cls: Object.keys(instClasses())[0] || '', subject: '', examCode: '', batchId: '', date: new Date().toISOString().slice(0, 10), nQ: S.nQ, nOpt: S.nOpt, rollDigits: S.rollDigits,
-      sets: S.nSets ? ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ'].slice(0, S.nSets) : [], lang: S.lang, mark: S.mark, neg: S.neg, invalidWrong: S.invalidWrong, codeDigits: S.codeDigits || 0, code: '', keys: {}, sheetQ: S.sheetQ || 0, sheetSets: S.sheetSets || 0 };
+      sets: S.nSets ? ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ'].slice(0, S.nSets) : [], lang: S.lang, mark: S.mark, neg: S.neg, invalidWrong: S.invalidWrong, codeDigits: S.codeDigits || 0, code: '', codeSelf: true, keys: {}, sheetQ: S.sheetQ || 0, sheetSets: S.sheetSets || 0 };
     head(isNew ? 'নতুন পরীক্ষা' : 'পরীক্ষা সম্পাদনা', isNew ? '#/' : `#/exam/${ex.id}/scan`);
     main.innerHTML = `<div class="card">
       <div class="row"><div><label>শ্রেণি</label><select id="f_cls"></select></div><div><label>বিষয়</label><select id="f_subject"></select></div></div>
@@ -152,7 +159,9 @@
       <div class="row"><div><label>অপশনের অক্ষর</label><select id="f_lang"><option value="bn" ${ex.lang === 'bn' ? 'selected' : ''}>ক খ গ ঘ</option><option value="en" ${ex.lang === 'en' ? 'selected' : ''}>A B C D</option></select></div>
       </div>
       <div class="row"><div><label>${esc(design().codeLabel || 'কোড')} এর ঘর (০ = নেই)</label><select id="f_cd">${[0, 1, 2, 3, 4].map(n => `<option ${n === (ex.codeDigits || 0) ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-      <div><label>এই পরীক্ষার ${esc(design().codeLabel || 'কোড')} (মিলিয়ে দেখা হবে)</label><input id="f_code" inputmode="numeric" value="${esc(ex.code || '')}" placeholder="যেমন: 17"></div></div>
+      <div><label>এই পরীক্ষার ${esc(design().codeLabel || 'কোড')} (বিষয় বাছলে নিজে আসে)</label><input id="f_code" inputmode="numeric" value="${esc(ex.code || '')}" placeholder="যেমন: 136"></div></div>
+      <div class="chk"><input type="checkbox" id="f_cself" ${ex.codeSelf ? 'checked' : ''}><span>শিক্ষার্থী নিজে শিটে ${esc(design().codeLabel || 'কোড')} ভরাট করবে (না চাইলে শিটে আগে থেকে ভরাট করে ছাপা হবে)</span></div>
+      <p class="mut" id="f_cnote" style="margin-top:2px"></p>
       <div class="chk" style="${S.pro || ex.perStudent ? '' : 'display:none'}"><input type="checkbox" id="f_ps" ${ex.perStudent ? 'checked' : ''}><span><b>প্রতি শিক্ষার্থীর আলাদা প্রশ্নপত্র</b>: অ্যাপ প্রতি শিক্ষার্থীর জন্য একই ধরনের কিন্তু আলাদা সংখ্যার প্রশ্ন বানাবে, উত্তরপত্রও নিজে রাখবে (৪টি অপশন, সেট লাগবে না)</span></div>
       <div id="f_qsw"><label>প্রশ্নের ছাঁচ কোথা থেকে</label><select id="f_qset"></select><p class="mut" id="f_qsn"></p></div>
       <p class="mut" id="f_pages"></p>
@@ -171,7 +180,12 @@
       $('f_subject').innerHTML = list.map(sb => `<option ${sb === ex.subject ? 'selected' : ''}>${esc(sb)}</option>`).join('') || '<option value="">বিষয় নেই</option>';
       const bl = batches.filter(b => !b.cls || b.cls === k);
       $('f_batch').innerHTML = `<option value="">সব শিক্ষার্থী (${esc(clsName(k) || 'সব')})</option>` + bl.map(b => `<option value="${b.id}" ${b.id === ex.batchId ? 'selected' : ''}>${esc(b.name)}</option>`).join(''); };
-    $('f_cls').onchange = fillSub; fillSub();
+    // subject code comes by itself from the chosen subject (board code, or the code used last time for that subject)
+    const autoCode = force => { const c = subjCode($('f_cls').value, $('f_subject').value);
+      if (c && (force || !$('f_code').value.trim())) { $('f_code').value = c; if (!locked && +$('f_cd').value < c.length) $('f_cd').value = String(c.length); }
+      $('f_cnote').textContent = c ? `${$('f_subject').value}: ${design().codeLabel || 'কোড'} ${c}। শিক্ষার্থী শিটে এই কোড ভরাট করবে, অ্যাপ নিজে মিলিয়ে দেখবে।` : ''; };
+    $('f_cls').onchange = () => { fillSub(); autoCode(true); }; fillSub();
+    $('f_subject').onchange = () => autoCode(true); autoCode(false);
     const pagesNote = () => { const n = Math.max(+$('f_nQ').value, +$('f_sheetQ').value || 0); try { const t = tplOf({ nQ: n, nOpt: +$('f_nOpt').value, rollDigits: +$('f_roll').value, sets: [], codeDigits: +$('f_cd').value });
       $('f_pages').textContent = t.pages > 1 ? `${bn(n)}টি প্রশ্ন ${bn(t.pages)} পাতার শিটে হবে (প্রতি পাতায় ${bn(t.perPage)}টি)। প্রতিটি পাতা আলাদা স্ক্যান করলে একই রোলের খাতায় জুড়ে যাবে।` : ''; } catch (e) { $('f_pages').textContent = ''; } };
     ['f_nQ', 'f_sheetQ', 'f_nOpt', 'f_roll', 'f_cd'].forEach(i => $(i).addEventListener('input', pagesNote)); pagesNote();
@@ -195,11 +209,12 @@
       const ss = +$('f_ssets').value, sheetSets = locked ? (ex.sheetSets || 0) : (ss > nSets ? ss : 0);
       const L = SHEET.LABELS[lang];
       const e = Object.assign({}, ex, { id: ex.id || DB.uid(), created: ex.created || Date.now(), name, cls: $('f_cls').value, subject: $('f_subject').value, examCode: $('f_ecode').value.trim(), date: $('f_date').value, smsTitle: $('f_smst').value.trim(),
-        batchId: $('f_batch').value, nQ, sheetQ, sheetSets, nOpt, rollDigits: +$('f_roll').value, sets: locked ? ex.sets : L.slice(0, nSets), lang, codeDigits: +$('f_cd').value, code: $('f_code').value.trim(),
+        batchId: $('f_batch').value, nQ, sheetQ, sheetSets, nOpt, rollDigits: +$('f_roll').value, sets: locked ? ex.sets : L.slice(0, nSets), lang, codeDigits: +$('f_cd').value, code: toEn($('f_code').value), codeSelf: $('f_cself').checked,
         mark: +$('f_mark').value || 0, neg: Math.abs(+$('f_neg').value || 0), invalidWrong: $('f_inv').checked, perStudent: locked ? !!ex.perStudent : $('f_ps').checked, qset: $('f_qset').disabled ? (ex.qset || '') : $('f_qset').value });
       if (e.perStudent) { e.qseed = e.qseed || (e.examCode || '') + '|' + e.id; if (!locked && (e.nQ !== ex.nQ || (e.qset || '') !== (ex.qset || ''))) { e.prolls = []; e.pkeys = {}; e.qspecs = null; } }
       if (e.code && (!/^\d+$/.test(e.code) || e.code.length > e.codeDigits)) return toast(`কোড হবে সর্বোচ্চ ${bn(e.codeDigits)} অঙ্কের সংখ্যা`, 4000);
       if (e.code) e.code = e.code.padStart(e.codeDigits, '0');
+      if (e.code && e.subject) { const k = e.cls + '|' + e.subject; if ((S.subjCodes || {})[k] !== e.code.replace(/^0+(?=\d)/, '') && subjCode(e.cls, e.subject) !== e.code) { S.subjCodes = Object.assign({}, S.subjCodes, { [k]: e.code }); await DB.setKV('settings', S); } }
       try { tplOf(e); } catch (err) { return toast(err.message, 4000); }
       // trim keys to the new size
       const keys = {}; for (let s = 0; s < Math.max(1, e.sets.length); s++) keys[s] = Array.from({ length: nQ }, (_, i) => { const k = ((ex.keys || {})[s] || [])[i]; return k != null && k < nOpt ? k : null; });
@@ -218,7 +233,7 @@
   }
   async function regrade(exam) {
     const rs = await DB.by('results', 'exam', exam.id);
-    rs.forEach(r => Object.assign(r, grade(exam, r.answers, r.set, r.roll)));
+    rs.forEach(r => Object.assign(r, grade(exam, r.answers, r.set, r.roll, r.zero)));
     if (rs.length) await DB.putMany('results', rs);
   }
 
@@ -328,14 +343,16 @@
   // ---------- sheet preview / print ----------
   async function sheetTab(exam, el) {
     if (exam.perStudent) return paperTab(exam, el);
-    const tpl = tplOf(exam), D = design(), line = examLine(exam), P = tpl.pages;
-    const fill = exam.code ? { code: exam.code } : {};
+    const tpl = tplOf(exam), D = design(), P = tpl.pages;
+    // the student fills the code: print it as text in the header so they can copy it into the bubbles
+    const line = examLine(exam) + (exam.code && exam.codeSelf ? ` · ${D.codeLabel || 'কোড'}: ${exam.code}` : '');
+    const fill = exam.code && !exam.codeSelf ? { code: exam.code } : {};
     const students = (await examStudents(exam)).sort((a, b) => (+a.roll || 0) - (+b.roll || 0));
     const pagesOf = (f, nm, gen) => Array.from({ length: P }, (_, p) => SHEET.svg(tpl, D, { exam: gen ? '' : line + (nm ? ' — ' + nm : ''), fill: f, page: p }));
     const extra = exam.sheetQ > exam.nQ;
     const miss = keyMissing(exam);
     el.innerHTML = `${miss.length ? `<div class="probs">উত্তরপত্র এখনো দেওয়া হয়নি বা অসম্পূর্ণ। সমস্যা নেই, খাতা স্ক্যান করে রাখা যাবে; পরে <a href="#/exam/${exam.id}/key">উত্তরপত্র</a> দিলে নম্বর হিসাব হবে।</div>` : ''}
-      <div class="card"><p class="mut">A4 কাগজে, "Scale 100%" / "Actual size" দিয়ে প্রিন্ট করুন। PDF হিসেবে সেভ করলে ফাইলের নাম হবে <b>${esc(omrName(exam))}.pdf</b>। একটা প্রিন্ট করে ফটোকপিও করা যায়। ${D.color === 'gray' ? 'সাদা-কালো প্রিন্টারে চলবে।' : 'রঙিন প্রিন্ট বা প্রেসের জন্য। সাদা-কালো প্রিন্টারে প্রিন্ট করলে শিট ডিজাইনে রং "ধূসর" করুন।'}${exam.code ? ` ${esc(D.codeLabel)} ${esc(exam.code)} আগে থেকেই ভরাট করা থাকবে।` : ''}</p>
+      <div class="card"><p class="mut">A4 কাগজে, "Scale 100%" / "Actual size" দিয়ে প্রিন্ট করুন। PDF হিসেবে সেভ করলে ফাইলের নাম হবে <b>${esc(omrName(exam))}.pdf</b>। একটা প্রিন্ট করে ফটোকপিও করা যায়। ${D.color === 'gray' ? 'সাদা-কালো প্রিন্টারে চলবে।' : 'রঙিন প্রিন্ট বা প্রেসের জন্য। সাদা-কালো প্রিন্টারে প্রিন্ট করলে শিট ডিজাইনে রং "ধূসর" করুন।'}${exam.code ? (exam.codeSelf ? ` ${esc(D.codeLabel)} ${esc(exam.code)} শিটের উপরে লেখা থাকবে, শিক্ষার্থী নিজে ঘরে ভরাট করবে।` : ` ${esc(D.codeLabel)} ${esc(exam.code)} আগে থেকেই ভরাট করা থাকবে।`) : ''}</p>
       ${P > 1 ? `<div class="probs">${bn(exam.nQ)}টি প্রশ্নের জন্য প্রতি শিক্ষার্থীর ${bn(P)} পাতার শিট লাগবে (প্রতি পাতায় ${bn(tpl.perPage)}টি প্রশ্ন)। প্রতিটি পাতায় "পাতা" ঘরটা আগে থেকেই ভরাট করা থাকে, প্রতি পাতায় রোল লিখতে হবে।</div>` : ''}
       <div class="row"><button id="p_blank">খালি শিট প্রিন্ট${P > 1 ? ` (${bn(P)} পাতা)` : ''}</button><button class="btn2" id="p_roll" ${students.length ? '' : 'disabled'}>প্রতি শিক্ষার্থীর রোল ভরাট করা শিট (${bn(students.length)}জন)</button><a class="btn btn2" href="#/design">ডিজাইন বদলান</a></div>${twoUpBox('p_two')}
       ${extra ? `<div class="probs">শিটে ${bn(exam.sheetQ)}টি প্রশ্নের ঘর, কিন্তু এই পরীক্ষায় ${bn(exam.nQ)}টি প্রশ্ন। শুধু ১–${bn(exam.nQ)} নম্বর গোনা হবে, বাকি ঘর খালি থাকবে। আগে ছাপানো ${bn(exam.sheetQ)} প্রশ্নের শিট থাকলে নতুন করে ছাপানোর দরকার নেই। নাম ছাড়া সাধারণ শিট ছাপাতে: <a href="#/stock">সেটিংস → সাধারণ OMR শিট প্রিন্ট</a>।</div>` : ''}</div>
@@ -429,7 +446,7 @@
       papers.forEach(p => {
         if ($('g_q').checked) pages.push(...paperPages(exam, p, inst));
         // with two sheets per page the OMR sheets go after all the papers, so they pair up
-        if ($('g_o').checked) for (let pg = 0; pg < tpl.pages; pg++) (two ? omrs : pages).push(SHEET.svg(tpl, D, { exam: `${line} · ${p.name || 'রোল ' + p.roll}`, fill: Object.assign({ roll: normRoll(p.roll).padStart(exam.rollDigits, '0') }, exam.code ? { code: exam.code } : {}), page: pg }));
+        if ($('g_o').checked) for (let pg = 0; pg < tpl.pages; pg++) (two ? omrs : pages).push(SHEET.svg(tpl, D, { exam: `${line} · ${p.name || 'রোল ' + p.roll}`, fill: Object.assign({ roll: normRoll(p.roll).padStart(exam.rollDigits, '0') }, exam.code && !exam.codeSelf ? { code: exam.code } : {}), page: pg }));
       });
       $('g_msg').innerHTML = `<div class="probs">${bn(papers.length)} জনের প্রশ্নপত্র তৈরি, উত্তরপত্র অ্যাপে রাখা হয়েছে।${warn.length ? '<br>' + warn.map(esc).join('<br>') : ''}</div>`;
       printPages(pages.concat(omrs), omrName(exam) + '_Papers', two);
@@ -593,6 +610,9 @@
     const students = (await examStudents(exam));
     const byRoll = new Map(students.map(s => [normRoll(s.roll), s]));
     const done = await DB.by('results', 'exam', exam.id);
+    const allB = await DB.all('batches');
+    const nbOpts = exam.batchId ? allB.filter(b => b.id === exam.batchId) : allB.filter(b => !exam.cls || !b.cls || b.cls === exam.cls);
+    if (!nbOpts.length) nbOpts.push({ id: '_new', name: exam.cls ? clsName(exam.cls) : 'নতুন ব্যাচ' });
     const doneRoll = new Map(done.map(r => [normRoll(r.roll), r]));
     const queue = [];
     el.innerHTML = `${miss.length ? `<div class="probs">উত্তরপত্রে ${miss.map(([s, n]) => (exam.sets.length ? 'সেট ' + exam.sets[s] + ': ' : '') + bn(n) + 'টি প্রশ্নের উত্তর নেই').join(', ')}। খাতা স্ক্যান করে রাখা যাবে, পরে <a href="#/exam/${exam.id}/key">উত্তরপত্র</a> দিলে নম্বর হিসাব হবে।</div>` : ''}
@@ -612,7 +632,7 @@
     // one sheet at a time: hold the phone over the sheet, it is taken by itself, then Save → SMS → next sheet
     $('s_cam').onclick = () => pickImages(false, run, false, { tpl });
 
-    async function processOne(file, card) {
+    async function processOne(file, card, again) {
       const img = await loadImg(file);
       const res = file._res || OMR.read(img, tpl);
       if (!res.ok) { card.innerHTML = `<div class="probs bad">${esc(file.name || '')}: ${readErr(res)}</div>`; return; }
@@ -651,28 +671,98 @@
       const keySeg = () => keyOf(exam, r.set, r.roll).slice(off(), off() + tpl.perPage);
       setWarns(); rebase();
       let canvas = OMR.rectify(res, tpl, keySeg());
+      // handwritten name: cut the name box out of the photo and let the AI read it and compare with the roll's student
+      let nc = null;
+      // the whole strip of write-in boxes (name, mobile, ...): works whichever boxes the sheet was printed with
+      const nameCrop = () => { const b = { x: 18, y: 36.3, w: 174, h: 17.9 }; if (!res.H || !res.canvas) return '';
+        const k = 7, w = Math.round(b.w * k), h = Math.round(b.h * k), src = res.canvas, sd = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, src.width, src.height).data;
+        const c = document.createElement('canvas'); c.width = w; c.height = h; const cx = c.getContext('2d'), od = cx.createImageData(w, h);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const q = res.H(b.x + x / k, b.y + y / k), sx = Math.round(q[0]), sy = Math.round(q[1]), o = (y * w + x) * 4;
+          if (sx >= 0 && sy >= 0 && sx < src.width && sy < src.height) { const i = (sy * src.width + sx) * 4; od.data[o] = sd[i]; od.data[o + 1] = sd[i + 1]; od.data[o + 2] = sd[i + 2]; } od.data[o + 3] = 255; }
+        cx.putImageData(od, 0, 0); return c.toDataURL('image/jpeg', 0.85); };
+      const checkName = async () => {
+        const st = byRoll.get(normRoll(r.roll));
+        if (!S.aiKey || S.nameChk === false || (P > 1 && page) || !r.roll || exam.perStudent) return;
+        const im = nameCrop(); if (!im) return;
+        nc = { wait: true, img: im, exp: normRoll(r.roll) }; view();
+        try { nc = Object.assign(await QAI.readName({ key: S.aiKey, image: im, expected: st ? st.name : '', students: students.map(x => ({ roll: x.roll, name: x.name })) }), { img: im, exp: nc.exp }); }
+        catch (e) { nc = { err: e.message, img: im }; }
+        if (card.isConnected && card.querySelector('#sv')) view();
+      };
+      const nameOk = () => nc && !nc.wait && !nc.err && !nc.blank && ((nc.same && nc.exp === normRoll(r.roll)) || (nc.roll && normRoll(nc.roll) === normRoll(r.roll)));
+      const nameHtml = () => {
+        if (!nc) return '';
+        if (nc.wait) return '<div class="mut" style="margin-top:6px">✍️ খাতায় লেখা নাম পড়া হচ্ছে…</div>';
+        if (nc.err) return `<div class="mut" style="margin-top:6px">✍️ নাম মেলানো যায়নি (${esc(nc.err)})। খাতার নাম নিজে দেখে নিন।</div>`;
+        const ok = nameOk(), sug = !ok && nc.roll ? byRoll.get(normRoll(nc.roll)) : null, cur = byRoll.get(normRoll(r.roll));
+        if (!cur) return `<div style="margin-top:6px">✍️ খাতায় লেখা: <b>${nc.blank ? 'কিছু লেখা নেই' : esc(nc.written)}</b>${nc.mobile ? ' · মোবাইল ' + esc(nc.mobile) : ''}</div><img src="${nc.img}" style="max-width:100%;border:1px solid #ddd;border-radius:6px;margin-top:4px">
+          ${sug ? `<div class="probs">এটা হয়তো ${esc(sug.name)} (রোল ${esc(sug.roll)}) এর খাতা। <button class="btnok" id="nm_fix">তার নামে দিন</button></div>` : ''}`;
+        return `<div style="margin-top:6px">✍️ খাতায় লেখা: <b>${nc.blank ? 'কিছু লেখা নেই' : esc(nc.written)}</b> ${ok ? '<span class="pill ok">নাম মিলেছে ✓</span>' : ''}</div>
+          <img src="${nc.img}" style="max-width:100%;border:1px solid #ddd;border-radius:6px;margin-top:4px">
+          ${ok ? '' : `<div class="probs bad">${nc.blank ? 'খাতায় নাম লেখা নেই।' : `খাতায় লেখা নাম আর রোল ${esc(r.roll)}${cur ? ' (' + esc(cur.name) + ')' : ''} এর নাম মেলেনি।`} ${r.zero ? '<b>এই খাতায় ০ নম্বর দেওয়া হবে।</b>' : 'কী করবেন?'}
+            <div class="row" style="margin-top:6px">${sug && !r.zero ? `<button class="btnok" id="nm_fix">ঠিক করুন: ${esc(sug.name)} (রোল ${esc(sug.roll)})</button>` : ''}${r.zero ? '<button class="btn2" id="nm_unz">শূন্য বাতিল</button>' : `<button class="btn2" id="nm_pick">অন্য শিক্ষার্থী বেছে নিন</button><button class="btnr" id="nm_zero">শূন্য (০) দিন</button>`}</div></div>`}`;
+      };
+      // roll not in the list: add this student right here (name / mobile read from the sheet when the AI is on), then save the sheet
+      const nd = {};
+      const newHtml = () => {
+        if (exam.perStudent || !r.roll || byRoll.get(normRoll(r.roll))) return '';
+        const v = k => nd[k] != null ? nd[k] : k === 'name' ? (nc && !nc.wait && !nc.err && !nc.blank ? nc.written : '') : k === 'mob' ? (nc && nc.mobile ? phoneOf(nc.mobile) : '') : k === 'roll' ? r.roll : '';
+        const opts = nbOpts.map(b => `<option value="${b.id}" ${b.id === (nd.b || nbOpts[0].id) ? 'selected' : ''}>${esc(b.name)}</option>`).join('');
+        return `<div class="addst"><b>➕ নতুন শিক্ষার্থী হিসেবে যোগ করুন</b> <span class="mut">${nc && nc.wait ? '(খাতা থেকে নাম পড়া হচ্ছে…)' : '(দরকার হলে বদলান)'}</span>
+          <div class="row"><input id="ns_name" placeholder="নাম *" value="${esc(v('name'))}"><input id="ns_roll" placeholder="রোল *" inputmode="numeric" value="${esc(v('roll'))}" style="flex:0 1 100px"></div>
+          <div class="row"><input id="ns_mob" placeholder="মোবাইল" inputmode="tel" value="${esc(v('mob'))}"><select id="ns_who" style="flex:0 1 130px">${[['phone', 'শিক্ষার্থীর'], ['father', 'বাবার'], ['mother', 'মায়ের']].map(([k, t]) => `<option value="${k}" ${k === (nd.who || 'phone') ? 'selected' : ''}>${t} মোবাইল</option>`).join('')}</select></div>
+          ${nbOpts.length > 1 ? `<label>ব্যাচ</label><select id="ns_b">${opts}</select>` : `<div class="mut">ব্যাচ: ${esc(nbOpts[0].name)}</div>`}
+          <button class="btnok" id="ns_ok" style="margin-top:8px">✔ যোগ করুন ও খাতা সেভ করুন</button></div>`;
+      };
       const view = () => {
         const st = byRoll.get(normRoll(r.roll)), prev = doneRoll.get(normRoll(r.roll));
-        const g = grade(exam, r.answers, r.set, r.roll);
+        const g = grade(exam, r.answers, r.set, r.roll, r.zero);
         const probs = issues.slice(), notes = warns0.slice();
+        if (r.zero) notes.push('নাম না মেলায় এই খাতায় ০ নম্বর দেওয়া হবে।');
         if (r.roll && !st && students.length && !exam.perStudent) probs.push(`রোল ${r.roll} শিক্ষার্থীর তালিকায় নেই`);
         if (exam.perStudent && r.roll && !(exam.pkeys || {})[normRoll(r.roll)]) probs.push(`রোল ${r.roll} এর জন্য কোনো প্রশ্নপত্র বানানো হয়নি, তাই উত্তরপত্রও নেই।`);
         if (prev && prev.id !== r.id) {
-          if (P === 1 || (prev.pagesDone || []).includes(page)) probs.push(`রোল ${r.roll} এর ${P > 1 ? `পাতা ${bn(page + 1)} ` : ''}খাতা আগেই সেভ আছে। সেভ করলে আগেরটা বদলে যাবে।`);
+          if (P === 1 || (prev.pagesDone || []).includes(page)) probs.push(`রোল ${r.roll}${prev.name ? ' (' + prev.name + ')' : ''} এর ${P > 1 ? `পাতা ${bn(page + 1)} ` : ''}খাতা আগেই সেভ আছে${prev.nKey ? ' (' + num(prev.score) + ' নম্বর)' : ''}। দুইজন একই রোল লিখেছে কিনা দেখুন: খাতায় লেখা নাম মিলিয়ে নিচ থেকে সঠিক শিক্ষার্থী বেছে নিন। একই শিক্ষার্থীর খাতা হলে সেভ করলে আগেরটা বদলে যাবে।`);
           else notes.push(`রোল ${r.roll} এর আগের পাতার সাথে জুড়ে যাবে।`);
         }
         if (P > 1) { const left = Array.from({ length: needP(exam) }, (_, i) => i).filter(i => !r.pagesDone.includes(i)); if (left.length) notes.push(`বাকি পাতা: ${left.map(i => bn(i + 1)).join(', ')}`); }
         if (!g.nKey) notes.push('উত্তরপত্র এখনো দেওয়া হয়নি, তাই নম্বর ০ দেখাচ্ছে। উত্তরপত্র দিলে নিজে থেকে হিসাব হবে।');
         card.innerHTML = `<div class="row" style="align-items:flex-start"><div style="flex:1 1 200px">
           <div class="score">${g.nKey ? `${num(g.score)} <span class="mut">/ ${num(g.full)}</span>` : '<span class="mut">উত্তরপত্র নেই</span>'}</div>
-          <div>রোল: <input id="rr" value="${esc(r.roll)}" style="width:130px;display:inline-block"> ${st ? `<b>${esc(st.name)}</b>` : ''}</div>
+          <div class="who ${st ? '' : 'nobody'}"><div class="mut" style="font-size:12px">খাতায় লেখা নামের সাথে মিলিয়ে নিন</div><div class="wn">${st ? esc(st.name) : (r.roll ? 'এই রোলে কোনো শিক্ষার্থী নেই' : 'রোল পড়া যায়নি')}</div>
+          <div>রোল: <input id="rr" value="${esc(r.roll)}" inputmode="numeric" style="width:120px;display:inline-block"></div>
+ ${nameHtml()}${newHtml()}
+          ${students.length ? `<select id="rpick" style="margin-top:6px"><option value="">নাম মেলেনি? সঠিক শিক্ষার্থী বেছে নিন…</option>${students.slice().sort((a, b) => (+normRoll(a.roll) || 0) - (+normRoll(b.roll) || 0)).map(x => { const dn = doneRoll.get(normRoll(x.roll)); return `<option value="${esc(x.roll)}">${esc(x.roll)} · ${esc(x.name)}${dn && dn.id !== r.id ? ' (খাতা আছে)' : ''}</option>`; }).join('')}</select>` : ''}</div>
           ${P > 1 ? `<div style="margin-top:6px">পাতা: <select id="rp" style="width:90px;display:inline-block">${Array.from({ length: P }, (_, i) => `<option value="${i}" ${page === i ? 'selected' : ''}>${bn(i + 1)}</option>`).join('')}${page == null ? '<option selected value="">?</option>' : ''}</select></div>` : ''}
           ${exam.sets.length ? `<div style="margin-top:6px">সেট: <select id="rs" style="width:90px;display:inline-block">${exam.sets.map((s, i) => `<option value="${i}" ${r.set === i ? 'selected' : ''}>${esc(s)}</option>`).join('')}${r.set == null ? '<option selected value="">?</option>' : ''}</select></div>` : ''}
           <div class="mut" style="margin-top:6px">সঠিক ${bn(g.correct)} · ভুল ${bn(g.wrong)} · খালি ${bn(g.blank)}${g.invalid ? ' · অস্পষ্ট ' + bn(g.invalid) : ''}</div>
           ${probs.length ? `<div class="probs bad">${probs.map(esc).join('<br>')}</div>` : ''}${warns.length ? `<div class="probs">${warns.map(esc).join('<br>')}</div>` : ''}${notes.length ? `<div class="mut" style="margin-top:6px">${notes.map(esc).join('<br>')}</div>` : ''}
           <div class="row" style="margin-top:8px"><button class="btnok" id="sv">সেভ</button><button class="btn2" id="ed">উত্তর ঠিক করুন</button><button class="btn2" id="rsc">🔄 পুনরায় স্ক্যান করুন</button><button class="btnr" id="dc">বাদ দিন</button></div>
           </div><div style="flex:1 1 240px"><img class="scanimg" src="${canvas.toDataURL('image/jpeg', 0.7)}"></div></div><div id="edbox"></div>`;
-        card.querySelector('#rr').onchange = e => { syncSeg(); r.roll = toEn(e.target.value); issues.splice(0, issues.length, ...issues.filter(x => !x.startsWith('রোলের'))); rebase(); view(); };
+        const setRoll = v => { delete r.zero; syncSeg(); r.roll = toEn(v); issues.splice(0, issues.length, ...issues.filter(x => !x.startsWith('রোলের'))); rebase(); view(); };
+        card.querySelector('#rr').onchange = e => setRoll(e.target.value);
+        const rk = card.querySelector('#rpick'); if (rk) rk.onchange = e => { if (e.target.value) setRoll(e.target.value); };
+        const nb = id => card.querySelector('#' + id);
+        if (nb('nm_fix')) nb('nm_fix').onclick = () => { delete r.zero; setRoll(nc.roll); };
+        if (nb('nm_pick')) nb('nm_pick').onclick = () => { rk.focus(); rk.scrollIntoView({ block: 'center' }); try { rk.showPicker(); } catch (e) { } };
+        if (nb('nm_zero')) nb('nm_zero').onclick = () => { r.zero = true; view(); };
+        if (nb('nm_unz')) nb('nm_unz').onclick = () => { delete r.zero; view(); };
+        [['ns_name', 'name'], ['ns_roll', 'roll'], ['ns_mob', 'mob'], ['ns_who', 'who'], ['ns_b', 'b']].forEach(([id, k]) => { if (nb(id)) nb(id).oninput = nb(id).onchange = e => nd[k] = e.target.value; });
+        if (nb('ns_ok')) nb('ns_ok').onclick = async () => {
+          const name = nb('ns_name').value.trim(), roll = toEn(nb('ns_roll').value).trim();
+          if (!name || !roll) return toast('নাম আর রোল দুটোই দিন');
+          if (!/^\d+$/.test(roll)) return toast('রোল শুধু সংখ্যা হবে');
+          if (byRoll.get(normRoll(roll))) return toast(`রোল ${roll} আরেকজন শিক্ষার্থীর (${byRoll.get(normRoll(roll)).name}), অন্য রোল দিন`, 3500);
+          let bid = nb('ns_b') ? nb('ns_b').value : nbOpts[0].id;
+          if (bid === '_new') { bid = DB.uid(); await DB.put('batches', { id: bid, name: nbOpts[0].name, cls: exam.cls || '', created: Date.now() }); }
+          const stu = { id: DB.uid(), batchId: bid, roll, name, school: '', phone: '', father: '', mother: '' };
+          stu[nb('ns_who').value] = phoneOf(nb('ns_mob').value);
+          await DB.put('students', stu); students.push(stu); byRoll.set(normRoll(roll), stu);
+          if (nc && !nc.wait && !nc.err) { nc.same = true; nc.exp = normRoll(roll); }
+          toast(`${name} (রোল ${roll}) নতুন শিক্ষার্থী হিসেবে যোগ হয়েছে`, 3000);
+          if (normRoll(roll) !== normRoll(r.roll)) { syncSeg(); r.roll = roll; rebase(); }
+          view(); save(true);
+        };
         const rp = card.querySelector('#rp'); if (rp) rp.onchange = e => { syncSeg(); page = e.target.value === '' ? null : +e.target.value; issues.splice(0, issues.length, ...issues.filter(x => !x.startsWith('পাতা'))); setWarns(); rebase(); canvas = OMR.rectify(res, tpl, keySeg()); view(); };
         const rs = card.querySelector('#rs'); if (rs) rs.onchange = e => { r.set = e.target.value === '' ? null : +e.target.value; issues.splice(0, issues.length, ...issues.filter(x => !x.startsWith('সেট'))); canvas = OMR.rectify(res, tpl, keySeg()); view(); };
         card.querySelector('#dc').onclick = () => card.remove();
@@ -682,19 +772,23 @@
         return probs.length;
       };
       // take a new photo of this same sheet; it replaces this card (and, once saved, the earlier result of that roll)
-      const rescan = () => pickImages(false, files => { card.innerHTML = '<p class="mut">পড়া হচ্ছে…</p>'; processOne(files[0], card); }, false, { tpl });
+      const rescan = () => pickImages(false, files => { card.innerHTML = '<p class="mut">পড়া হচ্ছে…</p>'; processOne(files[0], card, true); }, false, { tpl });
       const save = async manual => {
         if (!r.roll) return toast('রোল নম্বর দিন');
         if (P > 1 && page == null) return toast('পাতা নম্বর বেছে নিন');
         if (exam.sets.length && r.set == null) return toast('সেট বেছে নিন');
         syncSeg(); rebase();
         const prev = doneRoll.get(normRoll(r.roll));
+        if (prev && prev.id !== r.id && (P === 1 || (prev.pagesDone || []).includes(page)) && !again &&
+          !confirm(`রোল ${r.roll}${prev.name ? ' (' + prev.name + ')' : ''} এর খাতা আগেই সেভ আছে${prev.nKey ? ', ' + num(prev.score) + ' নম্বর' : ''}।\n\nএটা কি একই শিক্ষার্থীর খাতা? OK চাপলে আগেরটা মুছে এটা থাকবে।\nঅন্য শিক্ষার্থীর খাতা হলে Cancel চেপে সঠিক শিক্ষার্থী বেছে নিন।`)) return;
         if (prev && prev.id !== r.id) { r.id = prev.id; }
         const st = byRoll.get(normRoll(r.roll));
         const im = S.keepImg ? shrink(canvas, 2.5 / 4) : '';
         r.imgs = Object.assign({}, (prev && prev.imgs) || (prev && prev.img ? { 0: prev.img } : {}), im ? { [page || 0]: im } : {});
         r.img = r.imgs[0] || Object.values(r.imgs)[0] || '';
-        Object.assign(r, grade(exam, r.answers, r.set, r.roll), { name: st ? st.name : (prev && prev.name) || '', studentId: st ? st.id : '' });
+        if (nc && !nc.wait && !nc.err) r.nameRead = nc.blank ? '' : nc.written;
+        if (!r.zero) delete r.zero;
+        Object.assign(r, grade(exam, r.answers, r.set, r.roll, r.zero), { name: st ? st.name : (prev && prev.name) || '', studentId: st ? st.id : '' });
         await DB.put('results', r); doneRoll.set(normRoll(r.roll), Object.assign({}, r)); if ($('s_cnt')) $('s_cnt').textContent = bn(doneRoll.size);
         const left = P > 1 ? Array.from({ length: needP(exam) }, (_, i) => i).filter(i => !r.pagesDone.includes(i)) : [];
         card.innerHTML = `<div class="row"><div class="grow"><b>রোল ${esc(r.roll)}</b> ${esc(r.name)} ${exam.sets.length ? '· সেট ' + esc(exam.sets[r.set]) : ''}${P > 1 ? ` · পাতা ${bn(page + 1)}` : ''}${left.length ? ` <span class="mut">(বাকি পাতা ${left.map(i => bn(i + 1)).join(', ')})</span>` : ''}</div><span class="pill ok">${r.nKey ? num(r.score) + ' নম্বর · ' : ''}সেভ হয়েছে</span>${r.nKey && left.length === 0 ? '<button class="btn2 sm_go">📩 SMS</button>' : ''}<button class="btn2 rsc2">🔄 পুনরায় স্ক্যান</button></div><div class="sm_here"></div>
@@ -707,7 +801,7 @@
         if (sg) sg.click();   // the SMS box opens right after saving: send now, or go to the next sheet
         card.scrollIntoView({ behavior: 'smooth', block: 'start' });
       };
-      view();
+      view(); checkName();
     }
   }
   function shrink(canvas, f) {
@@ -793,7 +887,7 @@ ${absent.length ? `<div class="ab"><b>অনুপস্থিত (${bn(absent.l
       <div class="card"><div class="mut">${esc(examLine(exam))}</div><div class="stat"><div><b>${bn(all.length)}</b>খাতা</div><div><b>${num(Math.max(...sc))}</b>সর্বোচ্চ</div><div><b>${num(avg)}</b>গড়</div><div><b>${num(Math.min(...sc))}</b>সর্বনিম্ন</div><div><b>${num(all[0].full)}</b>পূর্ণমান</div></div>
       <div class="row rowsm noprint" style="margin-top:8px"><button id="r_csv">Excel</button><button class="btn2" id="r_print">প্রিন্ট</button><a class="btn btnok" href="#/exam/${exam.id}/sms">📩 সবাইকে SMS (${bn(all.filter(r => r.smsAt).length)}/${bn(all.length)})</a></div></div>
       <div class="card"><h3>মেধাতালিকা</h3><div class="scroll"><table><tr><th>মেধা</th><th>রোল</th><th>নাম</th>${exam.sets.length ? '<th>সেট</th>' : ''}<th class="n">সঠিক</th><th class="n">ভুল</th><th class="n">খালি</th><th class="n">নম্বর</th><th class="noprint"></th></tr>
-      ${rs.map(r => `<tr data-id="${r.id}" style="cursor:pointer"><td>${bn(r.rank)}</td><td>${esc(r.roll)}</td><td>${esc(r.name)}${r.smsAt ? ` <span class="pill ok" title="${esc((r.smsTo || []).join(', '))}">SMS ✓</span>` : ''}${pagesLeft(r).length ? ` <span class="pill">পাতা ${pagesLeft(r).map(i => bn(i + 1)).join(', ')} বাকি</span>` : ''}</td>${exam.sets.length ? `<td>${esc(exam.sets[r.set] || '')}</td>` : ''}<td class="n">${bn(r.correct)}</td><td class="n">${bn(r.wrong)}</td><td class="n">${bn(r.blank)}</td><td class="n"><b>${num(r.score)}</b></td><td class="noprint"><button class="btn2" data-nom="${r.id}" title="মেধাতালিকা থেকে বাদ দিন" style="padding:2px 7px;font-size:12px">বাদ</button></td></tr>`).join('')}</table></div></div>
+      ${rs.map(r => `<tr data-id="${r.id}" style="cursor:pointer"><td>${bn(r.rank)}</td><td>${esc(r.roll)}</td><td>${esc(r.name)}${r.zero ? ' <span class="pill" style="background:#fdecec;color:#b00020">নাম মেলেনি · ০</span>' : ''}${r.smsAt ? ` <span class="pill ok" title="${esc((r.smsTo || []).join(', '))}">SMS ✓</span>` : ''}${pagesLeft(r).length ? ` <span class="pill">পাতা ${pagesLeft(r).map(i => bn(i + 1)).join(', ')} বাকি</span>` : ''}</td>${exam.sets.length ? `<td>${esc(exam.sets[r.set] || '')}</td>` : ''}<td class="n">${bn(r.correct)}</td><td class="n">${bn(r.wrong)}</td><td class="n">${bn(r.blank)}</td><td class="n"><b>${num(r.score)}</b></td><td class="noprint"><button class="btn2" data-nom="${r.id}" title="মেধাতালিকা থেকে বাদ দিন" style="padding:2px 7px;font-size:12px">বাদ</button></td></tr>`).join('')}</table></div></div>
       ${outM.length ? `<div class="card"><h3>মেধাতালিকার বাইরে (${bn(outM.length)})</h3><p class="mut">এদের নম্বর থাকবে, কিন্তু মেধাক্রম, সর্বোচ্চ, গড় আর নোটিশ প্রিন্টে ধরা হবে না।</p>
         ${outM.map(r => `<div class="row" style="align-items:center;margin-top:6px"><span class="grow">রোল ${esc(r.roll)} · ${esc(r.name || '')} · <b>${num(r.score)}</b></span><button class="btn2" data-yesm="${r.id}" style="flex:0 0 auto;padding:4px 10px">ফিরিয়ে আনুন</button></div>`).join('')}</div>` : ''}
       ${absent.length ? `<div class="card"><h3>অনুপস্থিত / খাতা স্ক্যান হয়নি (${bn(absent.length)})</h3><div class="mut">${absent.map(s => esc(s.roll + ' ' + s.name)).join(', ')}</div></div>` : ''}
@@ -824,14 +918,32 @@ ${absent.length ? `<div class="ab"><b>অনুপস্থিত (${bn(absent.l
     const r = await DB.get('results', id); if (!r) { location.hash = '#/'; return; }
     const exam = await DB.get('exams', r.examId);
     head(`রোল ${r.roll}`, `#/exam/${exam.id}/results`);
+    const studs = (await examStudents(exam)).sort((a, b) => (+normRoll(a.roll) || 0) - (+normRoll(b.roll) || 0));
+    const others = (await DB.by('results', 'exam', exam.id)).filter(x => x.id !== r.id);
+    // wrong roll on the sheet: move this sheet to the right student (or swap with the sheet saved under that roll)
+    const moveTo = async roll => {
+      const st = studs.find(x => normRoll(x.roll) === normRoll(roll)); if (!st) return;
+      const o = others.find(x => normRoll(x.roll) === normRoll(roll));
+      if (o && !confirm(`রোল ${st.roll} (${st.name}) এর নামে আগেই একটা খাতা আছে${o.nKey ? ' (' + num(o.score) + ' নম্বর)' : ''}।\n\nOK চাপলে দুটো খাতা অদলবদল হবে: এই খাতা যাবে ${st.name} এর নামে, আর ওই খাতা যাবে রোল ${r.roll}${r.name ? ' (' + r.name + ')' : ''} এর নামে।`)) return;
+      if (!o && !confirm(`এই খাতা রোল ${r.roll}${r.name ? ' (' + r.name + ')' : ''} থেকে সরিয়ে রোল ${st.roll} (${st.name}) এর নামে দেওয়া হবে।`)) return;
+      if (o) { const me = studs.find(x => normRoll(x.roll) === normRoll(r.roll));
+        Object.assign(o, { roll: r.roll, name: me ? me.name : r.name, studentId: me ? me.id : (r.studentId || '') }, grade(exam, o.answers, o.set, r.roll, o.zero)); delete o.smsAt; delete o.smsTo; await DB.put('results', o); }
+      delete r.zero; Object.assign(r, { roll: st.roll, name: st.name, studentId: st.id }, grade(exam, r.answers, r.set, st.roll)); delete r.smsAt; delete r.smsTo;
+      await DB.put('results', r); toast(`খাতাটি এখন ${st.name} (রোল ${st.roll}) এর নামে`, 3500); location.hash = `#/exam/${exam.id}/results`;
+    };
     const render = () => {
-      Object.assign(r, grade(exam, r.answers, r.set, r.roll));
+      Object.assign(r, grade(exam, r.answers, r.set, r.roll, r.zero));
       main.innerHTML = `<div class="card"><div class="score">${num(r.score)} <span class="mut">/ ${num(r.full)}</span></div><div><b>${esc(r.name)}</b>${r.smsAt ? ' <span class="pill ok">SMS ✓</span>' : ''} · রোল ${esc(r.roll)} ${exam.sets.length ? '· সেট ' + esc(exam.sets[r.set]) : ''}</div>
-        <div class="mut">সঠিক ${bn(r.correct)} · ভুল ${bn(r.wrong)} · খালি ${bn(r.blank)} · ${esc(exam.name)}</div>${r.edited ? '<div class="mut">হাতে সংশোধন করা হয়েছে</div>' : ''}</div>
+        <div class="mut">সঠিক ${bn(r.correct)} · ভুল ${bn(r.wrong)} · খালি ${bn(r.blank)} · ${esc(exam.name)}</div>${r.edited ? '<div class="mut">হাতে সংশোধন করা হয়েছে</div>' : ''}
+        ${r.nameRead != null ? `<div class="mut">✍️ খাতায় লেখা নাম: ${esc(r.nameRead || 'কিছু লেখা নেই')}</div>` : ''}
+        <div class="chk"><input type="checkbox" id="zr" ${r.zero ? 'checked' : ''}><span>নাম না মেলায় এই খাতায় ০ নম্বর</span></div>
+        ${studs.length ? `<label style="margin-top:8px">ভুল রোল লিখেছে? খাতাটি সঠিক শিক্ষার্থীর নামে দিন</label><select id="mv"><option value="">শিক্ষার্থী বেছে নিন…</option>${studs.filter(x => normRoll(x.roll) !== normRoll(r.roll)).map(x => `<option value="${esc(x.roll)}">${esc(x.roll)} · ${esc(x.name)}${others.some(o => normRoll(o.roll) === normRoll(x.roll)) ? ' (খাতা আছে, অদলবদল হবে)' : ''}</option>`).join('')}</select>` : ''}</div>
         <div class="card" id="edbox"></div>
         ${Object.entries(r.imgs || (r.img ? { 0: r.img } : {})).map(([p, im]) => `<div class="card">${Object.keys(r.imgs || {}).length > 1 ? `<b>পাতা ${bn(+p + 1)}</b>` : ''}<img class="scanimg" src="${im}"></div>`).join('')}
         <div class="row"><button class="btnok" id="sv">পরিবর্তন সেভ করুন</button><button class="btn2" id="sm">📩 SMS</button><a class="btn btn2" href="#/exam/${exam.id}/scan">🔄 পুনরায় স্ক্যান করুন</a><button class="btnr" id="dl">এই খাতা মুছে ফেলুন</button></div><div id="smbox"></div>`;
       $('sm').onclick = () => smsBox(exam, r, $('smbox'), null, () => render());
+      $('zr').onchange = e => { if (e.target.checked) r.zero = true; else delete r.zero; render(); };
+      if ($('mv')) $('mv').onchange = e => { if (e.target.value) moveTo(e.target.value); e.target.value = ''; };
       answerEditor(exam, r, $('edbox'), render);
       $('edbox').querySelector('#edok').remove();
       $('sv').onclick = async () => { await DB.put('results', r); toast('সেভ হয়েছে'); location.hash = `#/exam/${exam.id}/results`; };
@@ -1276,7 +1388,8 @@ ${absent.length ? `<div class="ab"><b>অনুপস্থিত (${bn(absent.l
       ${S.pro ? `<a class="card" href="#/qsets" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:28px">📚</span><div class="grow"><b>প্রশ্নের সেট</b><div class="mut">প্রতি শিক্ষার্থীর আলাদা প্রশ্নপত্রের জন্য প্রশ্ন: নিজে লিখে বা ফাইল থেকে AI দিয়ে</div></div><span>›</span></a>
       <div class="card"><h3>AI (Gemini বা Claude)</h3><p class="mut">ছবি/PDF/PPTX থেকে প্রশ্নের ছাঁচ বানাতে লাগে। <b>Gemini (ফ্রি):</b> <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> এ Google অ্যাকাউন্ট দিয়ে "Create API key" চাপুন, key টা (AQ.… বা AIza… দিয়ে শুরু) এখানে বসান। ফ্রি সীমায় দিনে কয়েকবার ব্যবহার করা যায়। <b>Claude:</b> <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a> এর key (sk-ant-…) দিলেও চলবে। key দেখে অ্যাপ নিজেই বুঝে নেয় কোনটা। key শুধু এই ডিভাইসে থাকে, ফাইলগুলো এখান থেকে সরাসরি Google বা Claude এর কাছে যায়। শেয়ার করা কম্পিউটারে key রাখবেন না।${S.aiKey ? `<br><b>এখন চালু: ${QAI.isGemini(S.aiKey) ? 'Gemini' : 'Claude'}</b>` : ''}</p>
       <label>API key</label><input id="g_key" type="password" autocomplete="off" value="${esc(S.aiKey || '')}" placeholder="AQ.… / AIza… (Gemini) বা sk-ant-… (Claude)">
-      <div class="row"><button class="btn2" id="g_ksave">key সেভ করুন</button>${S.aiKey ? '<button class="btnr" id="g_kdel">key মুছুন</button>' : ''}</div></div>` : ''}
+      <div class="row"><button class="btn2" id="g_ksave">key সেভ করুন</button>${S.aiKey ? '<button class="btnr" id="g_kdel">key মুছুন</button>' : ''}</div>
+      <div class="chk"><input type="checkbox" id="g_nchk" ${S.nameChk === false ? '' : 'checked'}><span>স্ক্যানের সময় খাতায় লেখা নাম পড়ে রোলের শিক্ষার্থীর সাথে মিলিয়ে দেখুন (Gemini key লাগবে, ইন্টারনেট লাগবে; নামের ঘরের ছবি আর শিক্ষার্থীদের নাম Google-এ যায়)</span></div></div>` : ''}
       <div class="card"><h3>রেজাল্ট SMS</h3><p class="mut"># দিয়ে লেখা শব্দগুলো প্রতি শিক্ষার্থীর তথ্যে বদলে যাবে। ইংরেজিতে লিখলে সংখ্যাও ইংরেজিতে আসবে। নিচের শব্দে চাপ দিলে যে বক্সে কার্সর আছে সেখানে বসবে।</p>
       <label>১. স্ক্যানের পরপরই পাঠানোর মেসেজ (মেধাক্রম আর সর্বোচ্চ নম্বর ছাড়া, কারণ তখনো সবার খাতা দেখা হয়নি)</label>
       <textarea id="g_sms1" rows="6">${esc(smsTpl(false))}</textarea><div class="mut" id="g_smsp1"></div>
@@ -1335,6 +1448,7 @@ ${absent.length ? `<div class="ab"><b>অনুপস্থিত (${bn(absent.l
       const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sec.value.trim().toUpperCase())))].map(b => b.toString(16).padStart(2, '0')).join('');
       if (h !== PRO_HASH) return toast('কোড মেলেনি', 3000); S.pro = true; await DB.setKV('settings', S); toast('বিশেষ ফিচার চালু হয়েছে'); go(); };
     if ($('g_lock')) $('g_lock').onclick = async () => { S.pro = false; await DB.setKV('settings', S); toast('বিশেষ ফিচার লুকানো হয়েছে'); go(); };
+    if ($('g_nchk')) $('g_nchk').onchange = async e => { S.nameChk = e.target.checked; await DB.setKV('settings', S); toast(e.target.checked ? 'নাম মেলানো চালু' : 'নাম মেলানো বন্ধ'); };
     if ($('g_ksave')) $('g_ksave').onclick = async () => { const k = $('g_key').value.trim(); if (k && (k.length < 20 || /\s/.test(k))) return toast('key টা পুরো আসেনি মনে হচ্ছে। Gemini key AQ.… বা AIza…, Claude key sk-ant-… দিয়ে শুরু হয়।', 4500); S.aiKey = k; await DB.setKV('settings', S); toast('সেভ হয়েছে'); go(); };
     if ($('g_kdel')) $('g_kdel').onclick = async () => { S.aiKey = ''; await DB.setKV('settings', S); toast('key মুছে ফেলা হয়েছে'); go(); };
     $('g_wipe').onclick = async () => { if (!confirm('এই ডিভাইসের সব ডেটা চিরতরে মুছে যাবে। নিশ্চিত?')) return; if (prompt('নিশ্চিত হলে "মুছুন" লিখুন') !== 'মুছুন') return toast('মোছা হয়নি');

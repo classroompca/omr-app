@@ -17,7 +17,7 @@
   const FIELDS = { name: 'নাম', batch: 'শ্রেণি / ব্যাচ', date: 'তারিখ', subject: 'বিষয়', mobile: 'মোবাইল', sign: 'স্বাক্ষর', inv: 'পরিদর্শকের স্বাক্ষর' };
   const DEFAULT_DESIGN = {
     color: 'pink', title: 'আমার কোচিং', subtitle: '', address: '', logo: '',
-    fields: ['name', 'batch', 'date', 'sign'], extra: '',
+    fields: ['name', 'batch', 'mobile', 'date', 'sign'], extra: '',
     rollLabel: 'রোল নম্বর', setLabel: 'সেট', codeLabel: 'বিষয় কোড',
     instructions: 'শুধু কালো বা নীল বলপেন ব্যবহার করুন।\nবৃত্ত সম্পূর্ণ ভরাট করুন, দাগ যেন বাইরে না যায়।\nপ্রতি প্রশ্নে একটি মাত্র বৃত্ত ভরাট করুন।\nরোল নম্বর লিখে নিচের ঘরে ভরাট করুন।\nখাতা ভাঁজ করবেন না, কোণের কালো ঘরে দাগ দেবেন না।',
     footer: ''
@@ -214,5 +214,13 @@
     return o.join('');
   }
 
-  window.SHEET = { layout, paged, svg, LABELS, THEMES, FIELDS, DEFAULT_DESIGN, bn };
+  function nameBox(D) {
+    D = Object.assign({}, DEFAULT_DESIGN, D || {});
+    const fl = (D.fields || []).map(k => FIELDS[k]).filter(Boolean).concat(String(D.extra || '').split(',').map(x => x.trim()).filter(Boolean)).slice(0, 6);
+    const i = fl.indexOf(FIELDS.name); if (i < 0) return null;
+    const perRow = fl.length <= 3 ? fl.length : Math.ceil(fl.length / 2), rowsN = Math.ceil(fl.length / perRow);
+    const fw = (170 - (perRow - 1) * 3) / perRow, fh = 7, fy0 = rowsN === 1 ? 41.5 : 37;
+    return { x: 20 + (i % perRow) * (fw + 3), y: fy0 + Math.floor(i / perRow) * (fh + 2), w: fw, h: fh };
+  }
+  window.SHEET = { layout, paged, svg, nameBox, LABELS, THEMES, FIELDS, DEFAULT_DESIGN, bn };
 })();
