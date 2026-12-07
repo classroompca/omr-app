@@ -37,7 +37,7 @@
   const setName = (exam, i) => exam.sets.length ? exam.sets[i] : '';
   // the printed sheet can have more question rows than the exam uses (pre-printed stock sheets): only 1..nQ are graded
   const tplOf = exam => SHEET.paged({ nQ: Math.max(exam.nQ, exam.sheetQ || 0), nOpt: exam.nOpt, rollDigits: exam.rollDigits,
-    sets: (exam.sheetSets || 0) > exam.sets.length ? SHEET.LABELS[exam.lang || 'bn'].slice(0, exam.sheetSets) : exam.sets, codeDigits: exam.codeDigits || 0, lang: exam.lang });
+    sets: (exam.sheetSets || 0) > exam.sets.length ? SHEET.LABELS[exam.lang || 'bn'].slice(0, exam.sheetSets) : exam.sets, codeDigits: exam.codeDigits || 0, lang: exam.lang, mobile: !!exam.mobile });
   // sheet pages that actually hold graded questions (a big stock sheet may have unused later pages)
   const needP = exam => { const t = tplOf(exam); return Math.max(1, Math.ceil(exam.nQ / t.perPage)); };
   // the sheet header (name, address, logo) always comes from the institution's registration
@@ -50,7 +50,8 @@
     const order = [...new Set(tpl.r.map(p => p[0]))].sort(), at = c => res.rollDigits[order.indexOf(c)];
     const roll = Array.from({ length: tpl.rollDigits }, (_, c) => at(c)), code = Array.from({ length: tpl.codeDigits }, (_, c) => at(tpl.rollDigits + c));
     const ok = a => a.every(d => typeof d === 'number');
-    return { roll, code, rollStr: ok(roll) ? roll.join('') : null, codeStr: ok(code) ? code.join('') : null };
+    const mob = Array.from({ length: tpl.mobDigits || 0 }, (_, c) => at(tpl.rollDigits + tpl.codeDigits + c));
+    return { roll, code, mob, rollStr: ok(roll) ? roll.join('') : null, codeStr: ok(code) ? code.join('') : null, mobStr: mob.length && ok(mob) ? '01' + mob.join('') : null };
   }
   // classes and their usual subjects (the institution picks what it teaches at registration and can add its own)
   const CLASSES = [['5', '৫ম শ্রেণি'], ['6', '৬ষ্ঠ শ্রেণি'], ['7', '৭ম শ্রেণি'], ['8', '৮ম শ্রেণি'], ['9', '৯ম শ্রেণি'], ['10', '১০ম শ্রেণি'], ['HSC', 'এইচএসসি (একাদশ-দ্বাদশ)'], ['ADM', 'এডমিশন']];
@@ -151,7 +152,7 @@
     const results = isNew ? [] : await DB.by('results', 'exam', ex.id);
     const locked = results.length > 0;
     ex = ex || { name: '', cls: Object.keys(instClasses())[0] || '', subject: '', examCode: '', batchId: '', date: new Date().toISOString().slice(0, 10), nQ: S.nQ, nOpt: S.nOpt, rollDigits: S.rollDigits,
-      sets: S.nSets ? ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ'].slice(0, S.nSets) : [], lang: S.lang, mark: S.mark, neg: S.neg, invalidWrong: S.invalidWrong, codeDigits: S.codeDigits || 0, code: '', codeSelf: true, keys: {}, sheetQ: S.sheetQ || 0, sheetSets: S.sheetSets || 0 };
+      sets: S.nSets ? ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ'].slice(0, S.nSets) : [], lang: S.lang, mark: S.mark, neg: S.neg, invalidWrong: S.invalidWrong, codeDigits: S.codeDigits || 0, code: '', codeSelf: true, mobile: !!S.mobileSheet, keys: {}, sheetQ: S.sheetQ || 0, sheetSets: S.sheetSets || 0 };
     head(isNew ? 'নতুন পরীক্ষা' : 'পরীক্ষা সম্পাদনা', isNew ? '#/' : `#/exam/${ex.id}/scan`);
     main.innerHTML = `<div class="card">
       <div class="row"><div><label>শ্রেণি</label><select id="f_cls"></select></div><div><label>বিষয়</label><select id="f_subject"></select></div></div>
@@ -170,6 +171,8 @@
       <div><label>সেট (প্রশ্নের সেট কোড)</label><select id="f_sets">${[0, 2, 3, 4, 5, 6].map(n => `<option value="${n}" ${n === ex.sets.length ? 'selected' : ''}>${n ? n + 'টি সেট' : 'সেট নেই'}</option>`).join('')}</select></div></div>
       <div class="row"><div><label>OMR শিটে সেটের ঘর</label><select id="f_ssets"><option value="0">পরীক্ষার সেটের সমান</option>${[2, 3, 4, 5, 6].map(n => `<option value="${n}" ${n === (ex.sheetSets || 0) ? 'selected' : ''}>${n}টি সেটের ঘর</option>`).join('')}</select></div><div></div></div>
       <p class="mut" style="margin-top:2px">সব পরীক্ষার জন্য একই শিট ছাপিয়ে রাখতে চাইলে বেশি সেটের ঘর (যেমন ৪টি) রাখুন। পরীক্ষায় সেট না থাকলে সেটের ঘর বাদ দিয়ে পড়া হবে; ২টি সেট থাকলে শুধু প্রথম ২টি গণ্য হবে।</p>
+      <label>শিটের ধরন</label><select id="f_mob"><option value="0" ${ex.mobile ? '' : 'selected'}>সাধারণ শিট</option><option value="1" ${ex.mobile ? 'selected' : ''}>মোবাইল নম্বরসহ শিট (শিক্ষার্থী মোবাইল নম্বর বৃত্তে ভরাট করবে)</option></select>
+      <p class="mut" style="margin-top:2px">যে ধরনের শিট ছাপিয়ে পরীক্ষা নেবেন সেটাই বাছুন। আগে ছাপানো শিট হলে "সাধারণ শিট"।</p>
       <div class="row"><div><label>অপশনের অক্ষর</label><select id="f_lang"><option value="bn" ${ex.lang === 'bn' ? 'selected' : ''}>ক খ গ ঘ</option><option value="en" ${ex.lang === 'en' ? 'selected' : ''}>A B C D</option></select></div>
       </div>
       <div class="row"><div><label>${esc(design().codeLabel || 'কোড')} এর ঘর (০ = নেই)</label><select id="f_cd">${[0, 1, 2, 3, 4].map(n => `<option ${n === (ex.codeDigits || 0) ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
@@ -200,9 +203,9 @@
       $('f_cnote').textContent = c ? `${$('f_subject').value}: ${design().codeLabel || 'কোড'} ${c}। শিক্ষার্থী শিটে এই কোড ভরাট করবে, অ্যাপ নিজে মিলিয়ে দেখবে।` : ''; };
     $('f_cls').onchange = () => { fillSub(); autoCode(true); }; fillSub();
     $('f_subject').onchange = () => autoCode(true); autoCode(false);
-    const pagesNote = () => { const n = Math.max(+$('f_nQ').value, +$('f_sheetQ').value || 0); try { const t = tplOf({ nQ: n, nOpt: +$('f_nOpt').value, rollDigits: +$('f_roll').value, sets: [], codeDigits: +$('f_cd').value });
+    const pagesNote = () => { const n = Math.max(+$('f_nQ').value, +$('f_sheetQ').value || 0); try { const t = tplOf({ nQ: n, nOpt: +$('f_nOpt').value, rollDigits: +$('f_roll').value, sets: [], codeDigits: +$('f_cd').value, mobile: $('f_mob').value === '1' });
       $('f_pages').textContent = t.pages > 1 ? `${bn(n)}টি প্রশ্ন ${bn(t.pages)} পাতার শিটে হবে (প্রতি পাতায় ${bn(t.perPage)}টি)। প্রতিটি পাতা আলাদা স্ক্যান করলে একই রোলের খাতায় জুড়ে যাবে।` : ''; } catch (e) { $('f_pages').textContent = ''; } };
-    ['f_nQ', 'f_sheetQ', 'f_nOpt', 'f_roll', 'f_cd'].forEach(i => $(i).addEventListener('input', pagesNote)); pagesNote();
+    ['f_nQ', 'f_sheetQ', 'f_nOpt', 'f_roll', 'f_cd', 'f_mob'].forEach(i => $(i).addEventListener('input', pagesNote)); pagesNote();
     const qsets = await getQsets();
     $('f_qset').innerHTML = `<option value="">অ্যাপের নমুনা ছাঁচ (পদার্থ/রসায়ন, ১০ ধরনের)</option>` + qsets.map(q => `<option value="${q.id}" ${q.id === ex.qset ? 'selected' : ''}>${esc(q.name)} (${bn(q.specs.length)}টি প্রশ্ন)</option>`).join('');
     const qsNote = () => { const q = qsets.find(x => x.id === $('f_qset').value), n = +$('f_nQ').value;
@@ -212,7 +215,7 @@
     if (locked || (ex.prolls || []).length) $('f_qset').disabled = true;
     const psSync = () => { $('f_qsw').style.display = $('f_ps').checked ? '' : 'none'; if ($('f_ps').checked) { $('f_nOpt').value = '4'; $('f_sets').value = '0'; $('f_lang').value = 'bn'; } ['f_nOpt', 'f_sets', 'f_lang'].forEach(i => $(i).disabled = locked || $('f_ps').checked); };
     $('f_ps').onchange = psSync; psSync();
-    if (locked) ['f_nQ', 'f_sheetQ', 'f_ssets', 'f_nOpt', 'f_roll', 'f_sets', 'f_lang', 'f_cd', 'f_ps'].forEach(i => $(i).disabled = true);
+    if (locked) ['f_mob', 'f_nQ', 'f_sheetQ', 'f_ssets', 'f_nOpt', 'f_roll', 'f_sets', 'f_lang', 'f_cd', 'f_ps'].forEach(i => $(i).disabled = true);
     $('f_save').onclick = async () => {
       const name = $('f_name').value.trim(); if (!name) return toast('পরীক্ষার নাম লিখুন');
       const nQ = +$('f_nQ').value, nOpt = +$('f_nOpt').value, nSets = +$('f_sets').value, lang = $('f_lang').value;
@@ -223,7 +226,7 @@
       const ss = +$('f_ssets').value, sheetSets = locked ? (ex.sheetSets || 0) : (ss > nSets ? ss : 0);
       const L = SHEET.LABELS[lang];
       const e = Object.assign({}, ex, { id: ex.id || DB.uid(), created: ex.created || Date.now(), name, cls: $('f_cls').value, subject: $('f_subject').value, examCode: $('f_ecode').value.trim(), date: $('f_date').value, smsTitle: $('f_smst').value.trim(),
-        batchId: $('f_batch').value, nQ, sheetQ, sheetSets, nOpt, rollDigits: +$('f_roll').value, sets: locked ? ex.sets : L.slice(0, nSets), lang, codeDigits: +$('f_cd').value, code: toEn($('f_code').value), codeSelf: $('f_cself').checked,
+        batchId: $('f_batch').value, nQ, sheetQ, sheetSets, nOpt, rollDigits: +$('f_roll').value, sets: locked ? ex.sets : L.slice(0, nSets), lang, codeDigits: +$('f_cd').value, code: toEn($('f_code').value), codeSelf: $('f_cself').checked, mobile: locked ? !!ex.mobile : $('f_mob').value === '1',
         mark: +$('f_mark').value || 0, neg: Math.abs(+$('f_neg').value || 0), invalidWrong: $('f_inv').checked, perStudent: locked ? !!ex.perStudent : $('f_ps').checked, qset: $('f_qset').disabled ? (ex.qset || '') : $('f_qset').value });
       if (e.perStudent) { e.qseed = e.qseed || (e.examCode || '') + '|' + e.id; if (!locked && (e.nQ !== ex.nQ || (e.qset || '') !== (ex.qset || ''))) { e.prolls = []; e.pkeys = {}; e.qspecs = null; } }
       if (e.code && (!/^\d+$/.test(e.code) || e.code.length > e.codeDigits)) return toast(`কোড হবে সর্বোচ্চ ${bn(e.codeDigits)} অঙ্কের সংখ্যা`, 4000);
@@ -234,7 +237,7 @@
       const keys = {}; for (let s = 0; s < Math.max(1, e.sets.length); s++) keys[s] = Array.from({ length: nQ }, (_, i) => { const k = ((ex.keys || {})[s] || [])[i]; return k != null && k < nOpt ? k : null; });
       e.keys = keys;
       await DB.put('exams', e);
-      if (isNew && ((S.sheetQ || 0) !== sheetQ || (S.sheetSets || 0) !== sheetSets)) { S.sheetQ = sheetQ; S.sheetSets = sheetSets; await DB.setKV('settings', S); }
+      if (isNew && ((S.sheetQ || 0) !== sheetQ || (S.sheetSets || 0) !== sheetSets || !!S.mobileSheet !== e.mobile)) { S.sheetQ = sheetQ; S.sheetSets = sheetSets; S.mobileSheet = e.mobile; await DB.setKV('settings', S); }
       if (!isNew) await regrade(e);
       toast('সেভ হয়েছে');
       location.hash = isNew ? `#/exam/${e.id}/sheet` : `#/exam/${e.id}/scan`;
@@ -720,7 +723,7 @@
       const nd = {};
       const newHtml = () => {
         if (exam.perStudent || !r.roll || byRoll.get(normRoll(r.roll))) return '';
-        const v = k => nd[k] != null ? nd[k] : k === 'name' ? (nc && !nc.wait && !nc.err && !nc.blank ? nc.written : '') : k === 'mob' ? (nc && nc.mobile ? phoneOf(nc.mobile) : '') : k === 'roll' ? r.roll : '';
+        const v = k => nd[k] != null ? nd[k] : k === 'name' ? (nc && !nc.wait && !nc.err && !nc.blank ? nc.written : '') : k === 'mob' ? (dg.mobStr || (nc && nc.mobile ? phoneOf(nc.mobile) : '')) : k === 'roll' ? r.roll : '';
         const opts = nbOpts.map(b => `<option value="${b.id}" ${b.id === (nd.b || nbOpts[0].id) ? 'selected' : ''}>${esc(b.name)}</option>`).join('');
         return `<div class="addst"><b>➕ নতুন শিক্ষার্থী হিসেবে যোগ করুন</b> <span class="mut">${nc && nc.wait ? '(খাতা থেকে নাম পড়া হচ্ছে…)' : '(দরকার হলে বদলান)'}</span>
           <div class="row"><input id="ns_name" placeholder="নাম *" value="${esc(v('name'))}"><input id="ns_roll" placeholder="রোল *" inputmode="numeric" value="${esc(v('roll'))}" style="flex:0 1 100px"></div>
@@ -733,6 +736,9 @@
         const g = grade(exam, r.answers, r.set, r.roll, r.zero);
         const probs = issues.slice(), notes = warns0.slice();
         if (r.zero) notes.push('নাম না মেলায় এই খাতায় ০ নম্বর দেওয়া হবে।');
+        if (tpl.mobDigits && !dg.mobStr) notes.push('মোবাইল নম্বরের ঘর পরিষ্কার পড়া যায়নি বা ফাঁকা।');
+        const stPh = st ? [st.phone, st.father, st.mother].filter(Boolean) : [];
+        if (st && dg.mobStr && !stPh.includes(dg.mobStr)) notes.push(stPh.length ? `খাতায় মোবাইল ${dg.mobStr}, তালিকায় ${stPh.join(', ')}।` : `খাতায় মোবাইল ${dg.mobStr}, তালিকায় কোনো নম্বর নেই।`);
         if (r.roll && !st && students.length && !exam.perStudent) probs.push(`রোল ${r.roll} শিক্ষার্থীর তালিকায় নেই`);
         if (exam.perStudent && r.roll && !(exam.pkeys || {})[normRoll(r.roll)]) probs.push(`রোল ${r.roll} এর জন্য কোনো প্রশ্নপত্র বানানো হয়নি, তাই উত্তরপত্রও নেই।`);
         if (prev && prev.id !== r.id) {
@@ -751,6 +757,7 @@
           ${exam.sets.length ? `<div style="margin-top:6px">সেট: <select id="rs" style="width:90px;display:inline-block">${exam.sets.map((s, i) => `<option value="${i}" ${r.set === i ? 'selected' : ''}>${esc(s)}</option>`).join('')}${r.set == null ? '<option selected value="">?</option>' : ''}</select></div>` : ''}
           <div class="mut" style="margin-top:6px">সঠিক ${bn(g.correct)} · ভুল ${bn(g.wrong)} · খালি ${bn(g.blank)}${g.invalid ? ' · অস্পষ্ট ' + bn(g.invalid) : ''}</div>
           ${probs.length ? `<div class="probs bad">${probs.map(esc).join('<br>')}</div>` : ''}${warns.length ? `<div class="probs">${warns.map(esc).join('<br>')}</div>` : ''}${notes.length ? `<div class="mut" style="margin-top:6px">${notes.map(esc).join('<br>')}</div>` : ''}
+          ${st && dg.mobStr && ![st.phone, st.father, st.mother].includes(dg.mobStr) ? `<button class="btn2" id="mb_sv" style="margin-top:6px">📱 ${esc(dg.mobStr)} ${esc(st.name)}-এর মোবাইল হিসেবে সেভ করুন</button>` : ''}
           <div class="row" style="margin-top:8px"><button class="btnok" id="sv">সেভ</button><button class="btn2" id="ed">উত্তর ঠিক করুন</button><button class="btn2" id="rsc">🔄 পুনরায় স্ক্যান করুন</button><button class="btnr" id="dc">বাদ দিন</button></div>
           </div><div style="flex:1 1 240px"><img class="scanimg" src="${canvas.toDataURL('image/jpeg', 0.7)}"></div></div><div id="edbox"></div>`;
         const setRoll = v => { delete r.zero; syncSeg(); r.roll = toEn(v); issues.splice(0, issues.length, ...issues.filter(x => !x.startsWith('রোলের'))); rebase(); view(); };
@@ -762,6 +769,10 @@
         if (nb('nm_zero')) nb('nm_zero').onclick = () => { r.zero = true; view(); };
         if (nb('nm_unz')) nb('nm_unz').onclick = () => { delete r.zero; view(); };
         [['ns_name', 'name'], ['ns_roll', 'roll'], ['ns_mob', 'mob'], ['ns_who', 'who'], ['ns_b', 'b']].forEach(([id, k]) => { if (nb(id)) nb(id).oninput = nb(id).onchange = e => nd[k] = e.target.value; });
+        if (nb('mb_sv')) nb('mb_sv').onclick = async () => { const st = byRoll.get(normRoll(r.roll)); if (!st) return;
+          const k = !st.phone ? 'phone' : !st.father ? 'father' : !st.mother ? 'mother' : 'phone';
+          if (k === 'phone' && st.phone && !confirm(`${st.name}-এর মোবাইল ${st.phone} বদলে ${dg.mobStr} হবে?`)) return;
+          st[k] = dg.mobStr; await DB.put('students', st); toast('মোবাইল সেভ হয়েছে'); view(); };
         if (nb('ns_ok')) nb('ns_ok').onclick = async () => {
           const name = nb('ns_name').value.trim(), roll = toEn(nb('ns_roll').value).trim();
           if (!name || !roll) return toast('নাম আর রোল দুটোই দিন');
@@ -1671,12 +1682,13 @@ ${absent.length ? `<div class="ab"><b>অনুপস্থিত (${bn(absent.l
       <div class="row"><div><label>প্রশ্নের ঘর (১–৩০০)</label><input id="k_nQ" type="number" min="1" max="300" value="${C.nQ}"></div><div><label>প্রতি প্রশ্নে অপশন</label>${sel('k_nOpt', [2, 3, 4, 5, 6], C.nOpt, n => n)}</div></div>
       <div class="row"><div><label>রোল নম্বরের ঘর</label>${sel('k_roll', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], C.rollDigits, n => n)}</div><div><label>সেটের ঘর</label>${sel('k_sets', [0, 2, 3, 4, 5, 6], C.nSets, n => n ? n + 'টি' : 'নেই')}</div></div>
       <div class="row"><div><label>কোডের ঘর</label>${sel('k_cd', [0, 1, 2, 3, 4], C.codeDigits, n => n ? n + ' অঙ্ক' : 'নেই')}</div><div><label>অপশনের লেখা</label>${sel('k_lang', ['bn', 'en'], C.lang, l => l === 'bn' ? 'ক খ গ ঘ' : 'A B C D')}</div></div>
+      <label>শিটের ধরন</label>${sel('k_mob', [0, 1], C.mobile ? 1 : 0, n => n ? 'মোবাইল নম্বরসহ শিট' : 'সাধারণ শিট')}
       ${twoUpBox('k_two')}
       <p class="mut" id="k_info"></p>
       <button class="big" id="k_go">প্রিন্ট / PDF</button></div></div>
       <div style="flex:1 1 340px"><div class="sheetprev" id="k_prev"></div></div></div>`;
-    const read = () => ({ nQ: Math.min(300, Math.max(1, +$('k_nQ').value || 1)), nOpt: +$('k_nOpt').value, rollDigits: +$('k_roll').value, nSets: +$('k_sets').value, codeDigits: +$('k_cd').value, lang: $('k_lang').value });
-    const tplC = c => SHEET.paged({ nQ: c.nQ, nOpt: c.nOpt, rollDigits: c.rollDigits, sets: SHEET.LABELS[c.lang].slice(0, c.nSets), codeDigits: c.codeDigits, lang: c.lang });
+    const read = () => ({ nQ: Math.min(300, Math.max(1, +$('k_nQ').value || 1)), nOpt: +$('k_nOpt').value, rollDigits: +$('k_roll').value, nSets: +$('k_sets').value, codeDigits: +$('k_cd').value, lang: $('k_lang').value, mobile: +$('k_mob').value === 1 });
+    const tplC = c => SHEET.paged({ nQ: c.nQ, nOpt: c.nOpt, rollDigits: c.rollDigits, sets: SHEET.LABELS[c.lang].slice(0, c.nSets), codeDigits: c.codeDigits, lang: c.lang, mobile: !!c.mobile });
     const draw = () => { try { const t = tplC(read()); $('k_prev').innerHTML = SHEET.svg(t, design(), { exam: '', page: 0 });
       $('k_info').textContent = t.pages > 1 ? `এই মাপের শিট ${bn(t.pages)} পাতার (প্রতি পাতায় ${bn(t.perPage)}টি প্রশ্ন)।` : ''; } catch (e) { $('k_prev').innerHTML = `<div class="probs bad">${esc(e.message)}</div>`; } };
     main.querySelectorAll('input,select').forEach(x => x.addEventListener('input', draw)); draw();

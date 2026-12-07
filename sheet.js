@@ -35,20 +35,28 @@
 
     // boxes are placed left to right; roll digits are columns 0..rollDigits-1 of block r, code digits follow as extra columns
     const r = [], s = [], boxes = {};
-    let edge = 20;
-    const digitBox = n => { const inner = (n - 1) * dx + 8, w = Math.max(inner, 20), left = edge, x0 = left + (w - inner) / 2 + 4; edge = left + w + 2; return { x: left, w, x0 }; };
+    let edge = 20, GAP = 2;
+    // sheet type 2 (cfg.mobile): a mobile-number box ("01" printed + 9 digits) takes the instructions' place; the boxes spread over the full width
+    const mobDigits = cfg.mobile ? 9 : 0, mobW = mobDigits ? (mobDigits - 1) * dx + 8 + 9 : 0;
+    if (mobDigits) { const dw = n => Math.max((n - 1) * dx + 8, 20), ws = [dw(rollDigits), sets.length ? 17 : 0, (cfg.pages | 0) > 1 ? 13 : 0, codeDigits ? dw(codeDigits) : 0, mobW].filter(Boolean);
+      GAP = Math.max(2, Math.min(10, (170 - ws.reduce((a, b) => a + b, 0)) / (ws.length - 1))); }
+    const digitBox = n => { const inner = (n - 1) * dx + 8, w = Math.max(inner, 20), left = edge, x0 = left + (w - inner) / 2 + 4; edge = left + w + GAP; return { x: left, w, x0 }; };
     boxes.roll = digitBox(rollDigits);
     const rollX0 = boxes.roll.x0;
     for (let c = 0; c < rollDigits; c++) for (let d = 0; d < 10; d++) r.push([c, d, rollX0 + c * dx, idY0 + d * dy]);
     let setX = null;
-    if (sets.length) { boxes.set = { x: edge, w: 17 }; setX = edge + 8.5; edge += 19; sets.forEach((lab, i) => s.push([0, i, setX, idY0 + i * dy])); }
+    if (sets.length) { boxes.set = { x: edge, w: 17 }; setX = edge + 8.5; edge += 17 + GAP; sets.forEach((lab, i) => s.push([0, i, setX, idY0 + i * dy])); }
     const pages = Math.max(1, Math.min(6, cfg.pages | 0 || 1)), pg = [];
     let pgX = null;
-    if (pages > 1) { boxes.page = { x: edge, w: 13 }; pgX = edge + 6.5; edge += 15; for (let i = 0; i < pages; i++) pg.push([0, i, pgX, idY0 + i * dy]); }
+    if (pages > 1) { boxes.page = { x: edge, w: 13 }; pgX = edge + 6.5; edge += 13 + GAP; for (let i = 0; i < pages; i++) pg.push([0, i, pgX, idY0 + i * dy]); }
     let codeX0 = null;
     if (codeDigits) { boxes.code = digitBox(codeDigits); codeX0 = boxes.code.x0; for (let c = 0; c < codeDigits; c++) for (let d = 0; d < 10; d++) r.push([rollDigits + c, d, codeX0 + c * dx, idY0 + d * dy]); }
+    let mobX0 = null;
+    if (mobDigits) { boxes.mob = { x: edge, w: mobW, x0: edge + 13 }; mobX0 = edge + 13; edge += mobW + GAP;
+      for (let c = 0; c < mobDigits; c++) for (let d = 0; d < 10; d++) r.push([rollDigits + codeDigits + c, d, mobX0 + c * dx, idY0 + d * dy]); }
+    if (edge - GAP > 190.5) throw new Error('মোবাইলের ঘরসহ রোল/কোডের ঘর এক লাইনে আঁটছে না। রোল বা কোডের অঙ্ক কমান।');
     const infoX = Math.max(edge + 1, 104);
-    boxes.info = { x: infoX, w: 190 - infoX };
+    boxes.info = mobDigits ? null : { x: infoX, w: 190 - infoX };
 
     // answers
     const top = 126, bottom = 281, left = 18, right = 192;
@@ -68,7 +76,7 @@
       for (let o = 0; o < nOpt; o++) a.push([q, o, x0 + c * (colW + gap) + numW + ra + o * optDx, top + ra + row * pitch]);
       col[q] = c;
     }
-    return { v: 2, pages, pg, pgX, totalQ: Math.max(nQ, cfg.totalQ | 0), W, H, MS, marks, a, r, s, ra, rd, nQ, nOpt, rollDigits, codeDigits, sets, rows, cols, pitch, col, optDx,
+    return { v: 2, pages, pg, pgX, totalQ: Math.max(nQ, cfg.totalQ | 0), W, H, MS, marks, a, r, s, ra, rd, nQ, nOpt, rollDigits, codeDigits, mobDigits, mobile: !!mobDigits, sets, rows, cols, pitch, col, optDx,
       lang: cfg.lang || 'bn', top, x0, colW, gap, numW, setX, codeX0, rollX0, idTop, idY0, dy, dx, infoX, boxes };
   }
 
@@ -116,11 +124,11 @@
     o.push(`<text x="${cx}" y="${8 + bandH - 4.6 + efs * 0.34}" text-anchor="middle" font-size="${efs.toFixed(2)}" font-weight="700" fill="#333">${esc(examLine)}</text>`);
 
     // ---- write-in fields ----
-    const fl = (D.fields || []).map(k => FIELDS[k]).filter(Boolean).concat(String(D.extra || '').split(',').map(x => x.trim()).filter(Boolean)).slice(0, 6);
+    const fl = fieldList(D, t.mobile);
     if (fl.length) {
-      const perRow = fl.length <= 3 ? fl.length : Math.ceil(fl.length / 2), rowsN = Math.ceil(fl.length / perRow);
+      const perRow = t.mobile ? fl.length : fl.length <= 3 ? fl.length : Math.ceil(fl.length / 2), rowsN = Math.ceil(fl.length / perRow);
       const fw = (170 - (perRow - 1) * 3) / perRow, fh = 7;
-      const fy0 = rowsN === 1 ? 41.5 : 37;
+      const fy0 = t.mobile ? 37 : rowsN === 1 ? 41.5 : 37;
       fl.forEach((lab, i) => {
         const rI = Math.floor(i / perRow), cI = i % perRow, x = 20 + cI * (fw + 3), y = fy0 + rI * (fh + 2);
         o.push(`<rect x="${x}" y="${y}" width="${fw}" height="${fh}" rx="1.6" fill="#fff" stroke="${T.line}" stroke-width="0.35"/>`);
@@ -158,8 +166,35 @@
       t.pg.forEach(([, i, x, y]) => bubble(x, y, t.rd, num(i + 1), 2.6, i === page));
     }
     if (t.codeDigits) digitCols(t.boxes.code, t.codeDigits, D.codeLabel || 'কোড', fill.code);
+    if (t.mobile) {
+      const bx = t.boxes.mob, f = fill.mobile ? String(fill.mobile).replace(/^01/, '') : '';
+      box(bx.x, bx.w, 'মোবাইল নম্বর');
+      o.push(`<rect x="${bx.x + 2.5}" y="${t.idTop + 7}" width="8.6" height="5.6" rx="0.8" fill="${T.tint}" stroke="${T.ink}" stroke-width="0.3"/><text x="${bx.x + 6.8}" y="${t.idTop + 11.3}" text-anchor="middle" font-size="3.6" font-weight="700" fill="#111">01</text>`);
+      for (let c = 0; c < t.mobDigits; c++) o.push(`<rect x="${bx.x0 + c * t.dx - 2.5}" y="${t.idTop + 7}" width="5" height="5.6" rx="0.8" fill="#fff" stroke="${T.ink}" stroke-width="0.3"/>`);
+      if (f) for (let c = 0; c < t.mobDigits; c++) o.push(`<text x="${bx.x0 + c * t.dx}" y="${t.idTop + 11.3}" text-anchor="middle" font-size="3.4" fill="#111">${f[c] || ''}</text>`);
+      for (let c = 0; c < t.mobDigits; c++) for (let d = 0; d < 10; d++) bubble(bx.x0 + c * t.dx, t.idY0 + d * t.dy, t.rd, num(d), 2.6, f && +f[c] === d);
+      // instructions go in a full-width strip under the write-in boxes
+      const sy = 45.8, sh = 9, lines = String(D.instructions || '').split('\n').map(x => x.trim().replace(/[।.]$/, '')).filter(Boolean);
+      o.push(`<rect x="20" y="${sy}" width="170" height="${sh}" rx="1.6" fill="#fff" stroke="${T.line}" stroke-width="0.35"/>`);
+      o.push(`<text x="22.5" y="${sy + 3.2}" font-size="2.7" font-weight="700" fill="#333">নির্দেশনা:</text>`);
+      const words = lines.join(' · ').split(' '), maxCh = 100; let cur = '', ln = 0;
+      const put = () => { o.push(`<text x="36" y="${sy + 2.9 + ln * 2.6}" font-size="2.3" fill="#333">${esc(cur)}</text>`); ln++; cur = ''; };
+      for (const w of words) { if ((cur + ' ' + w).trim().length > maxCh && cur) { put(); if (ln > 2) break; } cur = (cur + ' ' + w).trim(); }
+      if (cur && ln < 3) put();
+      const ex = 145.5, ey = sy + sh / 2;
+      o.push(`<line x1="${ex - 2.5}" x2="${ex - 2.5}" y1="${sy + 1.3}" y2="${sy + sh - 1.3}" stroke="${T.line}" stroke-width="0.3"/>`);
+      o.push(`<text x="${ex}" y="${ey + 1}" font-size="2.7" font-weight="700" fill="#2e7d32">সঠিক</text><circle cx="${ex + 10}" cy="${ey}" r="1.9" fill="#111"/>`);
+      o.push(`<text x="${ex + 14}" y="${ey + 1}" font-size="2.7" font-weight="700" fill="#c62828">ভুল</text>`);
+      [0, 1, 2, 3].forEach(i => { const x = ex + 21.5 + i * 5.2;
+        o.push(`<circle cx="${x}" cy="${ey}" r="1.9" fill="#fff" stroke="${T.ink}" stroke-width="0.3"/>`);
+        if (i === 0) o.push(`<path d="M${x - 1.1} ${ey} l0.9 0.9 l1.7 -1.9" stroke="#555" stroke-width="0.45" fill="none"/>`);
+        if (i === 1) o.push(`<path d="M${x - 1.1} ${ey - 1.1} l2.2 2.2 M${x + 1.1} ${ey - 1.1} l-2.2 2.2" stroke="#555" stroke-width="0.45"/>`);
+        if (i === 2) o.push(`<circle cx="${x}" cy="${ey}" r="0.7" fill="#555"/>`);
+        if (i === 3) o.push(`<path d="M${x - 1.9} ${ey} a1.9 1.9 0 0 1 3.8 0 z" fill="#555"/>`); });
+    }
 
     // ---- instructions ----
+    if (t.boxes.info) {
     const ix = t.boxes.info.x, iw = t.boxes.info.w;
     box(ix, iw, 'নির্দেশনা');
     const lines = String(D.instructions || '').split('\n').map(x => x.trim()).filter(Boolean).slice(0, 8);
@@ -188,6 +223,7 @@
       if (i === 2) o.push(`<circle cx="${x}" cy="${ey2}" r="0.7" fill="#555"/>`);
       if (i === 3) o.push(`<path d="M${x - 2} ${ey2} a2 2 0 0 1 4 0 z" fill="#555"/>`);
     });
+    }
 
     // ---- answers ----
     const off = page * t.nQ, onPage = Math.max(0, Math.min(t.nQ, (t.totalQ || t.nQ) - off));
@@ -208,15 +244,20 @@
       ps.forEach(([, k, x, y]) => bubble(x, y, t.ra, L[k], 2.8, fa && fa[Q - 1] === k));
     }
     // ---- footer ----
-    const code = `${t.totalQ || t.nQ}-${t.nOpt}-${t.rollDigits}-${t.sets.length}${t.codeDigits ? '-' + t.codeDigits : ''}`;
+    const code = `${t.totalQ || t.nQ}-${t.nOpt}-${t.rollDigits}-${t.sets.length}${t.codeDigits ? '-' + t.codeDigits : ''}${t.mobile ? '-M' : ''}`;
     o.push(`<text x="105" y="289.8" text-anchor="middle" font-size="2.6" fill="#777">${esc(D.footer || '')}${D.footer ? '   ·   ' : ''}শিট ${code}${t.pages > 1 ? `   ·   পাতা ${num(page + 1)}/${num(t.pages)}` : ''}</text>`);
     o.push('</svg>');
     return o.join('');
   }
 
+  // write-in boxes; the mobile-number sheet has bubbles for the number, so no written mobile box and at most 4 boxes in one row
+  function fieldList(D, mobile) {
+    const fl = (D.fields || []).filter(k => !mobile || k !== 'mobile').map(k => FIELDS[k]).filter(Boolean).concat(String(D.extra || '').split(',').map(x => x.trim()).filter(Boolean));
+    return fl.slice(0, mobile ? 4 : 6);
+  }
   function nameBox(D) {
     D = Object.assign({}, DEFAULT_DESIGN, D || {});
-    const fl = (D.fields || []).map(k => FIELDS[k]).filter(Boolean).concat(String(D.extra || '').split(',').map(x => x.trim()).filter(Boolean)).slice(0, 6);
+    const fl = fieldList(D, false);
     const i = fl.indexOf(FIELDS.name); if (i < 0) return null;
     const perRow = fl.length <= 3 ? fl.length : Math.ceil(fl.length / 2), rowsN = Math.ceil(fl.length / perRow);
     const fw = (170 - (perRow - 1) * 3) / perRow, fh = 7, fy0 = rowsN === 1 ? 41.5 : 37;
