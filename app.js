@@ -120,12 +120,26 @@
     const cnt = {}; results.forEach(r => cnt[r.examId] = (cnt[r.examId] || 0) + 1);
     const bname = id => (batches.find(b => b.id === id) || {}).name || 'সব ব্যাচ';
     exams.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.created - a.created);
-    main.innerHTML = `<a class="btn big" href="#/exam-new">+ নতুন পরীক্ষা</a><div style="height:12px"></div>
-      <div class="card list">${exams.length ? exams.map(e => `<div class="item" data-id="${e.id}"><div class="grow"><b>${esc(e.name)}</b>
+    // archived exams leave the main list (results kept, can be brought back); delete removes the exam and its results
+    const live = exams.filter(e => !e.archived), arch = exams.filter(e => e.archived), ro = DB.readOnly;
+    const row = e => `<div class="item" data-id="${e.id}"><div class="grow"><b>${esc(e.name)}</b>
       <div class="mut">${esc([e.cls ? clsName(e.cls) : '', e.subject, e.examCode].filter(Boolean).join(' · '))} · ${esc(bname(e.batchId))} · ${esc(e.date || '')} · ${bn(e.nQ)} প্রশ্ন</div></div>
-      <span class="pill ${cnt[e.id] ? 'ok' : ''}">${bn(cnt[e.id] || 0)} খাতা</span></div>`).join('')
-      : '<div class="empty">এখনো কোনো পরীক্ষা নেই।<br>"নতুন পরীক্ষা" চেপে শুরু করুন।</div>'}</div>`;
+      <span class="pill ${cnt[e.id] ? 'ok' : ''}">${bn(cnt[e.id] || 0)} খাতা</span>${ro ? '' : `<button class="btn2 xm" data-arc="${e.id}" title="${e.archived ? 'আর্কাইভ থেকে ফেরত আনুন' : 'আর্কাইভ করুন'}">${e.archived ? '↩️' : '🗄️'}</button><button class="btnr xm" data-delx="${e.id}" title="মুছে ফেলুন">🗑️</button>`}</div>`;
+    const showA = sessionStorage.omrShowArc === '1';
+    main.innerHTML = `<a class="btn big" href="#/exam-new">+ নতুন পরীক্ষা</a><div style="height:12px"></div>
+      <div class="card list">${live.length ? live.map(row).join('')
+      : `<div class="empty">${arch.length ? 'চালু কোনো পরীক্ষা নেই।' : 'এখনো কোনো পরীক্ষা নেই।<br>"নতুন পরীক্ষা" চেপে শুরু করুন।'}</div>`}</div>
+      ${arch.length ? `<button class="btn2" id="h_arc" style="width:100%">🗄️ আর্কাইভ করা পরীক্ষা (${bn(arch.length)}) ${showA ? '▲' : '▼'}</button>
+      ${showA ? `<div class="card list" style="margin-top:8px"><p class="mut" style="margin:0 0 6px">আর্কাইভ করা পরীক্ষার খাতা ও রেজাল্ট সব থেকে যায়। ↩️ চাপলে আবার উপরের তালিকায় আসবে।</p>${arch.map(row).join('')}</div>` : ''}` : ''}`;
     main.querySelectorAll('.item').forEach(el => el.onclick = () => location.hash = '#/exam/' + el.dataset.id + '/scan');
+    if ($('h_arc')) $('h_arc').onclick = () => { sessionStorage.omrShowArc = showA ? '0' : '1'; go(); };
+    main.querySelectorAll('[data-arc]').forEach(b => b.onclick = async ev => { ev.stopPropagation(); const e = exams.find(x => x.id === b.dataset.arc);
+      if (e.archived) delete e.archived; else e.archived = Date.now();
+      await DB.put('exams', e); toast(e.archived ? `"${e.name}" আর্কাইভে রাখা হলো` : `"${e.name}" আবার তালিকায় এসেছে`); go(); });
+    main.querySelectorAll('[data-delx]').forEach(b => b.onclick = async ev => { ev.stopPropagation(); const e = exams.find(x => x.id === b.dataset.delx), n = cnt[e.id] || 0;
+      if (!confirm(`"${e.name}" পরীক্ষা${n ? ` আর এর ${n}টি খাতার ফলাফল` : ''} পুরোপুরি মুছে যাবে, ফেরত আনা যাবে না।${n ? '\n\nশুধু তালিকা থেকে সরাতে চাইলে Cancel চেপে 🗄️ (আর্কাইভ) চাপুন।' : ''}\n\nমুছে ফেলবেন?`)) return;
+      for (const r of await DB.by('results', 'exam', e.id)) await DB.del('results', r.id);
+      await DB.del('exams', e.id); toast('মুছে ফেলা হয়েছে'); go(); });
   });
 
   // ---------- exam form ----------
